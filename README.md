@@ -1,18 +1,18 @@
 # AirPods-for-Android
-AirPodsをAndroidで使えるようにするソフトウエアの開発
+AirPodsをAndroidで使えるようにするソフトウエアの開発。
 
-## APKのインストール
+## インストール
 
-[AirPods Hub APKをダウンロード](AirPods-Hub-debug.apk)（GitHubのファイル画面でダウンロードボタンを押してください）。非公開リポジトリの場合、GitHubへのログインが必要です。GalaxyでAPKを開いてインストールし、「付近のデバイス」を許可してください。
+GitHubにログインして [AirPods-Hub.zip](AirPods-Hub.zip) をダウンロードし、Galaxyの「マイファイル」で解凍して中のAPKを開いてください。バージョン1.1は以前と同じ署名鍵で署名しているため、以前のバージョンを更新できます。
 
-このAPKはテスト用のデバッグ版です。Galaxy実機での動作確認はまだ行っていません。更新版は同じ署名鍵で署名する必要があります。
+## 機能
 
-## 対応機能
+Bluetooth設定への移動、ペアリング済みAirPodsの検出とオーディオ接続状態。バージョン1.1では実験的にAirPodsのバッテリー情報とノイズコントロールを追加しました。Bluetoothで接続後「AirPodsの設定に接続」を押してください。対応する通信が開けない端末では利用できません。ケースの残量はケースの状態で更新されない場合があります。Galaxy S26 / AirPods Pro 3の実機検証は未実施です。
 
-ペアリング済みで名前にAirPodsを含む端末の表示、メディアオーディオ接続状態の確認、AndroidのBluetooth設定への移動。接続と切断はBluetooth設定で行います。名前を変更したAirPodsは検出されない場合があります。
+AirPodsが複数登録されている場合は、現バージョンでは1台にする必要があります。AirPodsという名前を含まない機器は検出できません。設定通信はアプリが画面に表示されている間だけ有効です。
 
-ノイズコントロール、操作の割り当て、左右・ケース別のバッテリー表示には対応していません。
+## 開発
 
-## ビルド
+Android Studio、Android SDK 35、JDK 17以上。Android 8.0以上。AAPはAppleが公開していないプロトコルであり、端末やファームウェアによって動作しないことがあります。
 
-Android Studioで開いてGradle同期し、Android SDK 35とJDK 17以上を使ってビルドしてください。Android 8.0以降に対応します。
+通信仕様は[LibrePodsのAAP資料](https://github.com/librepods-org/librepods/blob/main/docs/AAP%20Definitions.md)と[GreenPodsの実装](https://github.com/andrewkomkov/GreenPods)を参照しています。非公開Android APIへのアクセスに[HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass)を利用します。

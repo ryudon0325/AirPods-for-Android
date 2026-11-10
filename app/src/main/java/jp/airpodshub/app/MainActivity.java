@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
     private BluetoothProfile audioProfile;
     private boolean receiverRegistered;
     private LinearLayout page;
+    private AapClient aap;
     private final BluetoothProfile.ServiceListener profileListener = new BluetoothProfile.ServiceListener() {
         @Override public void onServiceConnected(int profile, BluetoothProfile proxy) { audioProfile = proxy; render(); }
         @Override public void onServiceDisconnected(int profile) { audioProfile = null; render(); }
@@ -58,6 +59,7 @@ public class MainActivity extends Activity {
         if (hasPermission()) connectProfile();
     }
     @Override protected void onResume() { super.onResume(); render(); }
+    @Override protected void onStop() { super.onStop(); if (aap != null) { aap.stop(); aap = null; } }
     @Override protected void onDestroy() {
         if (receiverRegistered) unregisterReceiver(receiver);
         if (adapter != null && audioProfile != null) adapter.closeProfileProxy(BluetoothProfile.A2DP, audioProfile);
@@ -135,6 +137,27 @@ public class MainActivity extends Activity {
                 button(status, "Bluetooth設定を開く  ↗", true, this::bluetoothSettings);
             } catch (SecurityException e) { addText(status, "権限が変更されました。アプリを開き直してください。", 14, MUTED, false, 12); }
         }
+        addText(page, "AirPodsの設定", 19, DARK, true, 28);
+        LinearLayout controls = card(Color.WHITE);
+        if (aap == null) {
+            addText(controls, "バッテリーとノイズコントロール", 16, DARK, true, 0);
+            addText(controls, "AirPodsをBluetooth接続し、設定通信に接続してください。", 13, MUTED, false, 8);
+            button(controls, "AirPodsの設定に接続", true, this::startAap);
+        } else {
+            addText(controls, aap.status, 13, MUTED, false, 0);
+            addText(controls, "バッテリー", 16, DARK, true, 16);
+            addText(controls, "左 " + percent(aap.left) + "     右 " + percent(aap.right) + "     ケース " + percent(aap.box), 15, GREEN, true, 8);
+            addText(controls, "数値を取得できない場合は — と表示します。ケースの残量は開閉状態によって更新されません。", 12, MUTED, false, 6);
+            addText(controls, "ノイズコントロール", 16, DARK, true, 18);
+            addText(controls, "現在: " + modeName(aap.mode), 13, MUTED, false, 5);
+            if (aap.isReady()) {
+                button(controls, "ノイズキャンセリング", true, () -> aap.setMode(2));
+                button(controls, "外部音取り込み", false, () -> aap.setMode(3));
+                button(controls, "適応型", false, () -> aap.setMode(4));
+                button(controls, "オフ", false, () -> aap.setMode(1));
+            }
+            button(controls, "設定を再接続", false, () -> { aap.stop(); aap = null; startAap(); });
+        }
         addText(page, "使い方", 19, DARK, true, 28);
         LinearLayout guide = card(Color.rgb(232, 240, 234));
         addText(guide, "01   ペアリング", 15, DARK, true, 0);
@@ -143,8 +166,22 @@ public class MainActivity extends Activity {
         addText(guide, "この画面に戻ると、ペアリング済みのAirPodsとオーディオ接続状態を確認できます。", 13, MUTED, false, 6);
         addText(page, "設定について", 19, DARK, true, 28);
         LinearLayout info = card(Color.WHITE);
-        addText(info, "AirPods固有の設定", 15, DARK, true, 0);
-        addText(info, "ノイズキャンセリング、操作の割り当て、左右・ケース別のバッテリー残量は、このバージョンでは利用できません。Appleの専用設定はAndroidの標準機能からは変更できません。", 13, MUTED, false, 8);
+        addText(info, "実験的な対応", 15, DARK, true, 0);
+        addText(info, "ノイズコントロールとバッテリー表示は非公式の通信方式を使用します。GalaxyやAirPodsのOS・ファームウェアによっては利用できません。", 13, MUTED, false, 8);
         addText(page, "AirPods は Apple Inc. の商標です。", 11, MUTED, false, 26);
     }
+    private String percent(int level) { return level < 0 ? "—" : level + "%"; }
+    private String modeName(int mode) { switch (mode) { case 1: return "オフ"; case 2: return "ノイズキャンセリング"; case 3: return "外部音取り込み"; case 4: return "適応型"; default: return "取得待ち"; } }
+    private void startAap() {
+        if (adapter == null || !hasPermission()) { android.widget.Toast.makeText(this, "Bluetoothの権限を許可してください", 0).show(); return; }
+        try {
+            if (!adapter.isEnabled()) { bluetoothSettings(); return; }
+            java.util.List<BluetoothDevice> found = new java.util.ArrayList<>();
+            for (BluetoothDevice d : adapter.getBondedDevices()) if (d.getName() != null && d.getName().toLowerCase(Locale.ROOT).contains("airpods")) found.add(d);
+            if (found.size() != 1) { android.widget.Toast.makeText(this, found.isEmpty() ? "AirPodsを先にペアリングしてください" : "AirPodsが複数あります。使わない機器のペアリングを解除してください", 1).show(); return; }
+            if (audioProfile == null || audioProfile.getConnectionState(found.get(0)) != BluetoothProfile.STATE_CONNECTED) { android.widget.Toast.makeText(this, "先にBluetooth設定でAirPodsを接続してください", 1).show(); return; }
+            aap = new AapClient(adapter, found.get(0), this::render); aap.start(); render();
+        } catch (SecurityException e) { android.widget.Toast.makeText(this, "Bluetoothの権限を確認してください", 1).show(); }
+    }
+
 }
