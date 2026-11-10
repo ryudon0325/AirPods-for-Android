@@ -23,18 +23,27 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.app.Activity;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.graphics.Insets;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-public class MainActivity extends Activity {
-    private static final int GREEN = Color.rgb(41, 109, 90), DARK = Color.rgb(30, 46, 40), MUTED = Color.rgb(106, 119, 112);
+public class MainActivity extends AppCompatActivity {
+    private static final int GREEN = Color.rgb(56, 106, 91), DARK = Color.rgb(25, 28, 26), MUTED = Color.rgb(64, 73, 67);
+    private static final int SURFACE = Color.rgb(247, 250, 245), CONTAINER = Color.rgb(233, 240, 233);
     private BluetoothAdapter adapter;
     private BluetoothProfile audioProfile;
     private boolean receiverRegistered;
     private LinearLayout page;
     private AapClient aap;
+    private ScrollView currentScroll;
     private final BluetoothProfile.ServiceListener profileListener = new BluetoothProfile.ServiceListener() {
         @Override public void onServiceConnected(int profile, BluetoothProfile proxy) { audioProfile = proxy; render(); }
         @Override public void onServiceDisconnected(int profile) { audioProfile = null; render(); }
@@ -86,23 +95,51 @@ public class MainActivity extends Activity {
         TextView t = text(s, size, color, bold); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = dp(top); parent.addView(t, p);
     }
     private LinearLayout card(int color) {
-        LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL); c.setPadding(dp(20), dp(20), dp(20), dp(20)); c.setBackground(bg(color, 24));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = dp(14); page.addView(c, p); return c;
+        MaterialCardView surface = new MaterialCardView(this);
+        surface.setRadius(dp(24)); surface.setCardElevation(0); surface.setStrokeWidth(0); surface.setCardBackgroundColor(color);
+        LinearLayout.LayoutParams outer = new LinearLayout.LayoutParams(-1, -2); outer.topMargin = dp(12); page.addView(surface, outer);
+        LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(20), dp(20), dp(20), dp(20)); surface.addView(content); return content;
     }
     private void button(LinearLayout parent, String label, boolean primary, Runnable action) {
-        Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        b.setTextColor(primary ? Color.WHITE : GREEN); b.setBackground(bg(primary ? GREEN : Color.rgb(228, 239, 232), 14));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(52)); p.topMargin = dp(18); parent.addView(b, p); b.setOnClickListener(v -> action.run());
+        MaterialButton b = primary ? new MaterialButton(this) : new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        b.setText(label); b.setAllCaps(false); b.setTextSize(14); b.setMinHeight(dp(48)); b.setCornerRadius(dp(24));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = dp(12); parent.addView(b, p); b.setOnClickListener(v -> action.run());
+    }
+    private void noiseChoices(LinearLayout parent) {
+        ChipGroup group = new ChipGroup(this); group.setSingleSelection(true); group.setChipSpacingHorizontal(dp(8)); group.setChipSpacingVertical(dp(4));
+        String[] names = {"オフ", "ノイズキャンセリング", "外部音取り込み", "適応型"};
+        for (int i = 0; i < names.length; i++) {
+            final int value = i + 1;
+            Chip chip = new Chip(this); chip.setText(names[i]); chip.setCheckable(true); chip.setChecked(aap.mode == value);
+            chip.setOnClickListener(v -> { if (aap != null) { aap.setMode(value); render(); } });
+            group.addView(chip);
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.topMargin = dp(8); parent.addView(group, params);
+    }
+    private void batteryValues(LinearLayout parent) {
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        int[] levels = {aap.left, aap.right, aap.box}; String[] labels = {"左", "右", "ケース"};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout column = new LinearLayout(this); column.setOrientation(LinearLayout.VERTICAL); column.setPadding(dp(4), dp(12), dp(4), dp(12));
+            TextView value = text(percent(levels[i]), 22, DARK, true); value.setGravity(Gravity.CENTER); column.addView(value);
+            TextView label = text(labels[i], 12, MUTED, false); label.setGravity(Gravity.CENTER); column.addView(label);
+            row.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.topMargin = dp(8); parent.addView(row, params);
     }
     private void bluetoothSettings() { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
     private void render() {
-        ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.setBackgroundColor(Color.rgb(247, 248, 245));
-        page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(dp(22), dp(30), dp(22), dp(36)); scroll.addView(page); setContentView(scroll);
-        addText(page, "AIRPODS HUB", 12, GREEN, true, 0);
-        addText(page, "いつもの音を、\nもっと手軽に。", 29, DARK, true, 16);
-        addText(page, "AirPods Pro と Galaxy をつなぐ", 14, MUTED, false, 8);
-        LinearLayout status = card(Color.WHITE);
-        addText(status, "YOUR DEVICE", 11, GREEN, true, 0);
+        int previousScroll = currentScroll == null ? 0 : currentScroll.getScrollY();
+        ScrollView scroll = new ScrollView(this); currentScroll = scroll; scroll.setFillViewport(true); scroll.setBackgroundColor(SURFACE); scroll.setClipToPadding(false);
+        ViewCompat.setOnApplyWindowInsetsListener(scroll, (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
+        });
+        page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(dp(16), dp(18), dp(16), dp(36)); scroll.addView(page); setContentView(scroll);
+        scroll.post(() -> { if (currentScroll == scroll) scroll.scrollTo(0, previousScroll); });
+        addText(page, "AirPods Hub", 22, DARK, false, 0);
+        addText(page, "デバイス", 14, GREEN, true, 24);
+        LinearLayout status = card(CONTAINER);
         if (adapter == null) {
             addText(status, "Bluetoothを利用できません", 20, DARK, true, 12);
             addText(status, "この端末はBluetoothに対応していないか、利用できない状態です。", 14, MUTED, false, 8);
@@ -137,7 +174,7 @@ public class MainActivity extends Activity {
                 button(status, "Bluetooth設定を開く  ↗", true, this::bluetoothSettings);
             } catch (SecurityException e) { addText(status, "権限が変更されました。アプリを開き直してください。", 14, MUTED, false, 12); }
         }
-        addText(page, "AirPodsの設定", 19, DARK, true, 28);
+        addText(page, "AirPodsの設定", 16, DARK, true, 24);
         LinearLayout controls = card(Color.WHITE);
         if (aap == null) {
             addText(controls, "バッテリーとノイズコントロール", 16, DARK, true, 0);
@@ -146,25 +183,22 @@ public class MainActivity extends Activity {
         } else {
             addText(controls, aap.status, 13, MUTED, false, 0);
             addText(controls, "バッテリー", 16, DARK, true, 16);
-            addText(controls, "左 " + percent(aap.left) + "     右 " + percent(aap.right) + "     ケース " + percent(aap.box), 15, GREEN, true, 8);
+            batteryValues(controls);
             addText(controls, "数値を取得できない場合は — と表示します。ケースの残量は開閉状態によって更新されません。", 12, MUTED, false, 6);
             addText(controls, "ノイズコントロール", 16, DARK, true, 18);
             addText(controls, "現在: " + modeName(aap.mode), 13, MUTED, false, 5);
             if (aap.isReady()) {
-                button(controls, "ノイズキャンセリング", true, () -> aap.setMode(2));
-                button(controls, "外部音取り込み", false, () -> aap.setMode(3));
-                button(controls, "適応型", false, () -> aap.setMode(4));
-                button(controls, "オフ", false, () -> aap.setMode(1));
+                noiseChoices(controls);
             }
             button(controls, "設定を再接続", false, () -> { aap.stop(); aap = null; startAap(); });
         }
-        addText(page, "使い方", 19, DARK, true, 28);
-        LinearLayout guide = card(Color.rgb(232, 240, 234));
+        addText(page, "使い方", 16, DARK, true, 24);
+        LinearLayout guide = card(CONTAINER);
         addText(guide, "01   ペアリング", 15, DARK, true, 0);
         addText(guide, "AirPodsのケースを開いてペアリングモードにし、GalaxyのBluetooth設定で選択します。", 13, MUTED, false, 6);
         addText(guide, "02   接続を確認", 15, DARK, true, 18);
         addText(guide, "この画面に戻ると、ペアリング済みのAirPodsとオーディオ接続状態を確認できます。", 13, MUTED, false, 6);
-        addText(page, "設定について", 19, DARK, true, 28);
+        addText(page, "設定について", 16, DARK, true, 24);
         LinearLayout info = card(Color.WHITE);
         addText(info, "実験的な対応", 15, DARK, true, 0);
         addText(info, "ノイズコントロールとバッテリー表示は非公式の通信方式を使用します。GalaxyやAirPodsのOS・ファームウェアによっては利用できません。", 13, MUTED, false, 8);
