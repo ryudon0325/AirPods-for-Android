@@ -6,6 +6,10 @@ import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -53,6 +57,23 @@ public class MainActivity extends AppCompatActivity {
     private boolean connecting;
     private boolean foreground;
     private int genericBattery = -1;
+    private int[] beaconBattery = {-1,-1,-1};
+    private long beaconUpdated;
+    private String beaconAddress;
+    private BluetoothLeScanner scanner;
+    private final java.util.LinkedHashMap<String, Integer> candidates = new java.util.LinkedHashMap<>();
+    private final ScanCallback scanCallback = new ScanCallback() {
+        @Override public void onScanResult(int type, ScanResult result) {
+            if (result.getScanRecord() == null) return;
+            int[] values = BatteryBeacon.parse(result.getScanRecord().getManufacturerSpecificData(0x004c));
+            if (values == null) return;
+            String address;
+            try { address = result.getDevice().getAddress(); } catch (SecurityException e) { return; }
+            candidates.put(address, result.getRssi());
+            if (address.equals(beaconAddress)) { beaconBattery = values; beaconUpdated = android.os.SystemClock.elapsedRealtime(); render(); }
+        }
+        @Override public void onScanFailed(int code) { scanner = null; Toast.makeText(MainActivity.this, "残量の検索に失敗しました（" + code + "）", Toast.LENGTH_LONG).show(); }
+    };
     private final BluetoothProfile.ServiceListener profileListener = new BluetoothProfile.ServiceListener() {
         @Override public void onServiceConnected(int profile, BluetoothProfile proxy) { audioProfile = proxy; render(); maybeStartAap(); }
         @Override public void onServiceDisconnected(int profile) { audioProfile = null; render(); }
@@ -90,7 +111,7 @@ public class MainActivity extends AppCompatActivity {
         if (hasPermission()) connectProfile();
     }
     @Override protected void onResume() { super.onResume(); foreground = true; render(); maybeStartAap(); }
-    @Override protected void onStop() { foreground = false; super.onStop(); if (aap != null) { aap.stop(); aap = null; } }
+    @Override protected void onStop() { stopScan(); beaconAddress = null; beaconUpdated = 0; foreground = false; super.onStop(); if (aap != null) { aap.stop(); aap = null; } }
     @Override protected void onDestroy() {
         if (receiverRegistered) unregisterReceiver(receiver);
         if (adapter != null && audioProfile != null) adapter.closeProfileProxy(BluetoothProfile.A2DP, audioProfile);
@@ -105,6 +126,7 @@ public class MainActivity extends AppCompatActivity {
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == 1 && hasPermission()) connectProfile();
+        if (request == 2 && canScan()) searchBattery();
         render();
     }
     private int dp(float n) { return (int)(n * getResources().getDisplayMetrics().density + .5f); }
@@ -174,6 +196,8 @@ public class MainActivity extends AppCompatActivity {
         } else {
             line(deviceCard, "バッテリー", 13, SUB, false, 20);
             batteryValues(deviceCard);
+            if (beaconUpdated > 0 && android.os.SystemClock.elapsedRealtime() - beaconUpdated < 60000) line(deviceCard, "未取得の項目に近くのAirPodsの推定値を表示（10%刻み）", 12, SUB, false, 8);
+            button(deviceCard, "残量を探す", false, this::searchBattery);
             if (device != null && audio) {
                 int reported = readSystemBattery(device);
                 if (reported >= 0) genericBattery = reported;
@@ -205,6 +229,7 @@ public class MainActivity extends AppCompatActivity {
     private void batteryValues(LinearLayout parent) {
         LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
         int[] levels = aap == null ? new int[]{-1,-1,-1} : new int[]{aap.left,aap.right,aap.box};
+        if (beaconUpdated > 0 && android.os.SystemClock.elapsedRealtime() - beaconUpdated < 60000) for (int i=0; i<3; i++) if (levels[i] < 0) levels[i] = beaconBattery[i];
         String[] labels = {"左", "右", "ケース"};
         for (int i = 0; i < 3; i++) {
             LinearLayout column = new LinearLayout(this); column.setGravity(Gravity.CENTER); column.setOrientation(LinearLayout.VERTICAL); column.setPadding(0, dp(15), 0, dp(4));
@@ -232,6 +257,34 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); if (col == 1) p.leftMargin = dp(8); row.addView(choice, p);
             }
         }
+    }
+    private boolean canScan() {
+        return Build.VERSION.SDK_INT >= 31 ? checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED : checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+    private void stopScan() {
+        if (scanner != null) { try { scanner.stopScan(scanCallback); } catch (SecurityException ignored) { } scanner = null; }
+    }
+    private void searchBattery() {
+        if (adapter == null || !hasPermission()) { Toast.makeText(this, "付近のデバイスを許可してください", Toast.LENGTH_LONG).show(); return; }
+        if (!canScan()) { requestPermissions(new String[]{Build.VERSION.SDK_INT >= 31 ? Manifest.permission.BLUETOOTH_SCAN : Manifest.permission.ACCESS_FINE_LOCATION}, 2); return; }
+        try {
+            stopScan(); candidates.clear(); beaconAddress = null; beaconUpdated = 0;
+            scanner = adapter.getBluetoothLeScanner();
+            if (scanner == null) { Toast.makeText(this, "Bluetoothをオンにしてください", Toast.LENGTH_LONG).show(); return; }
+            scanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCallback);
+            Toast.makeText(this, "ケースを開いて近づけてください。10秒間検索します", Toast.LENGTH_LONG).show();
+            handler.postDelayed(() -> {
+                if (!foreground || scanner == null) return;
+                if (candidates.isEmpty()) { stopScan(); Toast.makeText(this, "AirPods Pro 3が見つかりません。ケースを開いてもう一度お試しください", Toast.LENGTH_LONG).show(); return; }
+                java.util.List<String> addresses = new ArrayList<>(candidates.keySet());
+                String[] labels = new String[addresses.size()];
+                for (int i=0; i<labels.length; i++) labels[i] = "AirPods Pro 3  ·  " + addresses.get(i) + "  (電波 " + candidates.get(addresses.get(i)) + " dBm)";
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("残量を表示するAirPodsを選択")
+                    .setMessage("近くにある別のAirPodsも表示されます。ケースを手元で開き、対象を確認してください。")
+                    .setItems(labels, (dialog, which) -> { beaconAddress = addresses.get(which); Toast.makeText(this, "ケースを開いたまま残量の受信を待っています", Toast.LENGTH_LONG).show(); handler.postDelayed(() -> { stopScan(); if (foreground) render(); }, 30000); handler.postDelayed(() -> { if (foreground) render(); }, 92000); })
+                    .setNegativeButton("キャンセル", (d,w) -> stopScan()).setOnCancelListener(d -> stopScan()).show();
+            }, 10000);
+        } catch (SecurityException e) { stopScan(); Toast.makeText(this, "Bluetoothの検索権限を確認してください", Toast.LENGTH_LONG).show(); }
     }
     private void maybeStartAap() {
         if (!foreground || aap != null || !hasPermission()) return;
