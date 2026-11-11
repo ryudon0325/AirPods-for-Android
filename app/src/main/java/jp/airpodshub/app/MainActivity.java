@@ -61,11 +61,21 @@ public class MainActivity extends AppCompatActivity {
     private long beaconUpdated;
     private String beaconAddress;
     private BluetoothLeScanner scanner;
+    private int scanTotal, appleTotal;
+    private final java.util.LinkedHashSet<String> scanFormats = new java.util.LinkedHashSet<>();
     private final java.util.LinkedHashMap<String, Integer> candidates = new java.util.LinkedHashMap<>();
     private final ScanCallback scanCallback = new ScanCallback() {
         @Override public void onScanResult(int type, ScanResult result) {
+            scanTotal++;
             if (result.getScanRecord() == null) return;
-            int[] values = BatteryBeacon.parse(result.getScanRecord().getManufacturerSpecificData(0x004c));
+            byte[] apple = result.getScanRecord().getManufacturerSpecificData(0x004c);
+            if (apple != null) {
+                appleTotal++;
+                StringBuilder format = new StringBuilder("長さ ").append(apple.length).append(" / 先頭 ");
+                for (int i = 0; i < Math.min(5, apple.length); i++) format.append(String.format(Locale.ROOT, "%02X ", apple[i] & 255));
+                if (scanFormats.size() < 8) scanFormats.add(format.toString());
+            }
+            int[] values = BatteryBeacon.parse(apple);
             if (values == null) return;
             String address;
             try { address = result.getDevice().getAddress(); } catch (SecurityException e) { return; }
@@ -268,14 +278,18 @@ public class MainActivity extends AppCompatActivity {
         if (adapter == null || !hasPermission()) { Toast.makeText(this, "付近のデバイスを許可してください", Toast.LENGTH_LONG).show(); return; }
         if (!canScan()) { requestPermissions(new String[]{Build.VERSION.SDK_INT >= 31 ? Manifest.permission.BLUETOOTH_SCAN : Manifest.permission.ACCESS_FINE_LOCATION}, 2); return; }
         try {
-            stopScan(); candidates.clear(); beaconAddress = null; beaconUpdated = 0;
+            stopScan(); candidates.clear(); scanTotal = 0; appleTotal = 0; scanFormats.clear(); beaconAddress = null; beaconUpdated = 0;
             scanner = adapter.getBluetoothLeScanner();
             if (scanner == null) { Toast.makeText(this, "Bluetoothをオンにしてください", Toast.LENGTH_LONG).show(); return; }
             scanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCallback);
             Toast.makeText(this, "ケースを開いて近づけてください。10秒間検索します", Toast.LENGTH_LONG).show();
             handler.postDelayed(() -> {
                 if (!foreground || scanner == null) return;
-                if (candidates.isEmpty()) { stopScan(); Toast.makeText(this, "AirPods Pro 3が見つかりません。ケースを開いてもう一度お試しください", Toast.LENGTH_LONG).show(); return; }
+                if (candidates.isEmpty()) { stopScan(); String diagnostics = "検出したBLE通知: " + scanTotal + "\nApple製品の通知: " + appleTotal + "\n" + (scanFormats.isEmpty() ? "形式情報なし" : android.text.TextUtils.join("\n", scanFormats));
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("残量の情報が見つかりません")
+                        .setMessage("ケースを開き、イヤホンを入れた状態でもう一度試してください。解決しない場合は、下の診断情報を共有してください。\n\n" + diagnostics)
+                        .setPositiveButton("診断情報をコピー", (d,w) -> { android.content.ClipboardManager clip = (android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE); clip.setPrimaryClip(android.content.ClipData.newPlainText("BLE診断", diagnostics)); Toast.makeText(this, "コピーしました", Toast.LENGTH_SHORT).show(); })
+                        .setNegativeButton("閉じる", null).show(); return; }
                 java.util.List<String> addresses = new ArrayList<>(candidates.keySet());
                 String[] labels = new String[addresses.size()];
                 for (int i=0; i<labels.length; i++) labels[i] = "AirPods Pro 3  ·  " + addresses.get(i) + "  (電波 " + candidates.get(addresses.get(i)) + " dBm)";
