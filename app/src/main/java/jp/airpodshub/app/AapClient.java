@@ -21,6 +21,7 @@ public final class AapClient {
     private volatile boolean stopped, ready, confirmed;
     volatile String status = "接続を準備中…";
     volatile int left = -1, right = -1, box = -1, mode = 0;
+    volatile int conversation = -1;
     volatile int readCount, bytesReceived, batteryPackets, batteryRecords, controlPackets, otherPackets;
     AapClient(BluetoothAdapter adapter, BluetoothDevice device, Listener listener) { this.adapter = adapter; this.device = device; this.listener = listener; }
     boolean isReady() { return ready && confirmed && !stopped; }
@@ -45,6 +46,7 @@ public final class AapClient {
                         public void packet(int opcode) { if (opcode == 4) batteryPackets++; else if (opcode == 9) controlPackets++; else otherPackets++; }
                         public void battery(int component, int level, int charge) { batteryRecords++; if (component == 4) left = level; else if (component == 2) right = level; else if (component == 8) box = level; }
                         public void mode(int value) { mode = value; }
+                        public void conversation(boolean enabled) { conversation = enabled ? 1 : 0; }
                     }); update();
                 }
                 if (!stopped && confirmed) { status = "設定接続が切れました。再接続してください。"; update(); }
@@ -67,6 +69,10 @@ public final class AapClient {
     void setMode(int value) {
         if (!isReady()) return;
         new Thread(() -> { try { BluetoothSocket s = socket; if (s == null || !isReady()) return; synchronized (this) { s.getOutputStream().write(AapCodec.command(value)); s.getOutputStream().flush(); } status = "切り替えを送信しました。AirPodsからの反映を確認中…"; update(); } catch (Exception e) { status = "切り替えを送信できませんでした。再接続してください。"; update(); } }, "airpods-command").start();
+    }
+    void setConversation(boolean enabled) {
+        if (!isReady()) return;
+        new Thread(() -> { try { synchronized (this) { BluetoothSocket s = socket; if (s == null || !isReady()) return; s.getOutputStream().write(AapCodec.conversationCommand(enabled)); s.getOutputStream().flush(); } status = "会話検知の反映を確認中…"; update(); } catch (Exception e) { status = "会話検知を送信できませんでした"; update(); } }, "airpods-conversation").start();
     }
     void stop() { stopped = true; ready = false; closeSocket(); }
     private synchronized void closeSocket() { BluetoothSocket s = socket; socket = null; if (s != null) try { s.close(); } catch (IOException ignored) { } }

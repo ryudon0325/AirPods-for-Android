@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 enum class AncMode(val label: String) { OFF("オフ"), TRANSPARENCY("外部音取り込み"), ADAPTIVE("適応型"), ANC("ノイズキャンセリング") }
-data class AirPodsUiState(val deviceName: String = "AirPods Pro 3", val connection: String = "接続状態を確認中", val volume: Float = 0.5f, val noiseMode: AncMode? = null, val monitoring: Boolean = false, val controlAvailable: Boolean = false)
+data class AirPodsUiState(val deviceName: String = "AirPods Pro 3", val connection: String = "接続状態を確認中", val volume: Float = 0.5f, val noiseMode: AncMode? = null, val monitoring: Boolean = false, val controlAvailable: Boolean = false, val conversation: Boolean? = null)
 
 /** Android has no public API to control the AirPods-specific ANC protocol. */
 interface NoiseControlGateway { val available: Boolean; fun setMode(mode: AncMode): Boolean }
@@ -74,7 +74,8 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
         override val available get() = ControlBridge.client?.isReady == true
         override fun setMode(mode: AncMode) = ControlBridge.send(mode)
     }
-    fun updateNoise() { val c = ControlBridge.client; _state.update { it.copy(noiseMode = when(c?.mode) { 1 -> AncMode.OFF; 2 -> AncMode.ANC; 3 -> AncMode.TRANSPARENCY; 4 -> AncMode.ADAPTIVE; else -> null }, controlAvailable = c?.isReady == true) } }
+    fun updateNoise() { val c = ControlBridge.client; _state.update { it.copy(noiseMode = when(c?.mode) { 1 -> AncMode.OFF; 2 -> AncMode.ANC; 3 -> AncMode.TRANSPARENCY; 4 -> AncMode.ADAPTIVE; else -> null }, controlAvailable = c?.isReady == true, conversation = when(c?.conversation) { 1 -> true; 0 -> false; else -> null }) } }
+    fun setConversation(enabled: Boolean) { val c = ControlBridge.client; if (c?.isReady == true) c.setConversation(enabled) }
     fun setNoise(mode: AncMode) { noiseControl.setMode(mode); updateNoise() }
     fun refreshVolume() { val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1); _state.update { it.copy(volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max) } }
     fun setVolume(v: Float) { val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC); audio.setStreamVolume(AudioManager.STREAM_MUSIC, (v.coerceIn(0f,1f)*max).toInt(), 0); refreshVolume() }
@@ -88,6 +89,8 @@ class MainActivity : ComponentActivity() {
     private var profile: BluetoothProfile? = null
     private var registered = false
     private var localClient: AapClient? = null
+    private var overlayRequestPending = false
+    private var overlayEnabled by mutableStateOf(false)
     private val requestBluetooth = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) connectProfile(); refreshConnection() }
     private val requestNotification = registerForActivityResult(ActivityResultContracts.RequestPermission()) { startMonitoring() }
     private val listener = object : BluetoothProfile.ServiceListener {
@@ -102,10 +105,10 @@ class MainActivity : ComponentActivity() {
         val filter = IntentFilter().apply { addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED); addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED); addAction(BluetoothAdapter.ACTION_STATE_CHANGED); addAction("android.media.VOLUME_CHANGED_ACTION") }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_EXPORTED); registered = true
         if (hasBluetooth()) connectProfile()
-        setContent { LaunchedEffect(Unit) { while (true) { model.updateNoise(); model.setMonitoring(ConnectionMonitorService.running); kotlinx.coroutines.delay(1000) } }; val state by model.state.collectAsState(); AirPodsScreen(state, state.controlAvailable, onNoise = model::setNoise, onVolume = model::setVolume, onPermission = { if (Build.VERSION.SDK_INT >= 31) requestBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT) }, onBluetooth = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }, onConnect = ::connectAirPods, onMonitor = { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS) else startMonitoring() }, onStopMonitor = { stopService(Intent(this, ConnectionMonitorService::class.java)); model.setMonitoring(false) }, hasPermission = hasBluetooth()) }
+        setContent { LaunchedEffect(Unit) { while (true) { model.updateNoise(); model.setMonitoring(ConnectionMonitorService.running); kotlinx.coroutines.delay(1000) } }; val state by model.state.collectAsState(); AirPodsScreen(state, state.controlAvailable, onNoise = model::setNoise, onConversation = model::setConversation, onVolume = model::setVolume, onPermission = { if (Build.VERSION.SDK_INT >= 31) requestBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT) }, onBluetooth = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }, onConnect = ::connectAirPods, onOverlay = ::toggleOverlay, overlayEnabled = overlayEnabled, onMonitor = { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS) else startMonitoring() }, onStopMonitor = { stopService(Intent(this, ConnectionMonitorService::class.java)); model.setMonitoring(false) }, hasPermission = hasBluetooth()) }
     }
-    override fun onResume() { super.onResume(); model.refreshVolume(); refreshConnection() }
-    override fun onStop() { stopLocalClient(); super.onStop() }
+    override fun onResume() { super.onResume(); AppVisibility.foreground = true; if (overlayRequestPending) { overlayRequestPending = false; if (Settings.canDrawOverlays(this)) getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("overlay", true).apply() }; overlayEnabled = Settings.canDrawOverlays(this) && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("overlay", false); model.refreshVolume(); refreshConnection() }
+    override fun onStop() { AppVisibility.foreground = false; stopLocalClient(); super.onStop() }
     override fun onDestroy() { if (registered) unregisterReceiver(receiver); profile?.let { adapter?.closeProfileProxy(BluetoothProfile.A2DP, it) }; super.onDestroy() }
     private fun hasBluetooth() = Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
     private fun connectProfile() { try { if (profile == null) adapter?.getProfileProxy(this, listener, BluetoothProfile.A2DP) } catch (_: SecurityException) {} }
@@ -120,6 +123,13 @@ class MainActivity : ComponentActivity() {
                 val client = AapClient(adapter, device) { model.updateNoise() }; localClient = client; ControlBridge.client = client; client.start(); model.updateNoise()
             } else if (connected == false && localClient != null) stopLocalClient()
         } catch (_: SecurityException) { model.setConnection(null, null) }
+    }
+    private fun toggleOverlay() {
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        if (Settings.canDrawOverlays(this) && prefs.getBoolean("overlay", false)) prefs.edit().putBoolean("overlay", false).apply()
+        else if (Settings.canDrawOverlays(this)) prefs.edit().putBoolean("overlay", true).apply()
+        else { overlayRequestPending = true; startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + packageName))) }
+        overlayEnabled = Settings.canDrawOverlays(this) && prefs.getBoolean("overlay", false)
     }
     private fun connectAirPods() {
         try {
@@ -148,7 +158,7 @@ class MainActivity : ComponentActivity() {
 private val springSpec = spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
 private val ink = Color(0xFF202A3C)
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun AirPodsScreen(state: AirPodsUiState, controlAvailable: Boolean, onNoise: (AncMode) -> Unit, onVolume: (Float) -> Unit, onPermission: () -> Unit, onBluetooth: () -> Unit, onConnect: () -> Unit, onMonitor: () -> Unit, onStopMonitor: () -> Unit, hasPermission: Boolean) {
+@Composable fun AirPodsScreen(state: AirPodsUiState, controlAvailable: Boolean, onNoise: (AncMode) -> Unit, onConversation: (Boolean) -> Unit, onVolume: (Float) -> Unit, onPermission: () -> Unit, onBluetooth: () -> Unit, onConnect: () -> Unit, onOverlay: () -> Unit, overlayEnabled: Boolean, onMonitor: () -> Unit, onStopMonitor: () -> Unit, hasPermission: Boolean) {
     var expanded by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -187,14 +197,16 @@ private val ink = Color(0xFF202A3C)
                 }
             }
             Spacer(Modifier.height(12.dp))
-            GlassCard(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { Column { Text("会話検知", color = ink, fontWeight = FontWeight.SemiBold); Text("標準APIでは利用できません", color = ink.copy(alpha = .58f), fontSize = 12.sp) }; Switch(checked = false, onCheckedChange = null, enabled = false) } }
+            GlassCard(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { Column { Text("会話検知", color = ink, fontWeight = FontWeight.SemiBold); Text(if (!controlAvailable) "接続待ち" else if (state.conversation == null) "現在の設定は未確認" else if (state.conversation) "オン" else "オフ", color = ink.copy(alpha = .58f), fontSize = 12.sp) }; Switch(checked = state.conversation == true, onCheckedChange = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onConversation(it) }, enabled = controlAvailable) } }
             Spacer(Modifier.height(22.dp)); if (!hasPermission) Button(onClick = onPermission) { Text("Bluetoothの権限を許可") } else { if (state.connection == "未接続") Button(onClick = onConnect) { Text("接続する") }; OutlinedButton(onClick = onBluetooth) { Text("Bluetooth設定を開く") } }
+            TextButton(onClick = onOverlay) { Text(if (overlayEnabled) "画面上の通知をオフ" else "画面上の通知をオン", color = ink.copy(alpha = .75f)) }
+            Text("画面上の通知は接続状態の監視中に表示されます", color = ink.copy(alpha = .58f), fontSize = 12.sp)
             TextButton(onClick = if (state.monitoring) onStopMonitor else onMonitor) { Text(if (state.monitoring) "接続状態の監視を停止" else "接続状態を監視", color = ink.copy(alpha = .75f)) }
         }
         AnimatedVisibility(pillVisible, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp), enter = androidx.compose.animation.expandHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)), exit = androidx.compose.animation.shrinkHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))) {
             Text(pillText, modifier = Modifier.background(Color(0xFF17191D), CircleShape).padding(horizontal = 24.dp, vertical = 12.dp), color = Color.White, fontSize = 13.sp)
         }
-        if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Color(0xFFF1F4F9)) { DeviceDetails(state); Spacer(Modifier.height(32.dp)) }
+        if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Color(0xFFF1F4F9).copy(alpha = 0.88f)) { SheetBackgroundBlur(); DeviceDetails(state); Spacer(Modifier.height(32.dp)) }
     }
 }
 @Composable fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) { Column(modifier.background(Color.White.copy(alpha = .48f), RoundedCornerShape(30.dp)).border(1.dp, Color.White.copy(alpha = .6f), RoundedCornerShape(30.dp)), content = content) }
@@ -207,4 +219,17 @@ private val ink = Color(0xFF202A3C)
     Slider(value = value, onValueChange = onValue, modifier = Modifier.width(220.dp), colors = SliderDefaults.colors(thumbColor = Color(0xFF627796), activeTrackColor = Color(0xFF627796)))
 }
 @Composable fun DeviceDetails(state: AirPodsUiState) { Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) { Text(state.deviceName, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = ink); Spacer(Modifier.height(8.dp)); Text(state.connection, color = ink.copy(alpha = .65f)); Spacer(Modifier.height(20.dp)); Text("ケースの開閉はAndroidの標準APIでは取得できません。", color = ink.copy(alpha = .65f), fontSize = 14.sp) } }
-@Preview(showBackground = true) @Composable fun AirPodsPreview() { AirPodsScreen(AirPodsUiState(connection = "接続済み"), false, {}, {}, {}, {}, {}, {}, {}, true) }
+@Preview(showBackground = true) @Composable fun AirPodsPreview() { AirPodsScreen(AirPodsUiState(connection = "接続済み"), false, {}, {}, {}, {}, {}, {}, {}, false, {}, {}, true) }
+
+/** Blur behind the actual sheet window when the OS and device support cross-window blur. */
+@Composable fun SheetBackgroundBlur() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        if (Build.VERSION.SDK_INT >= 31 && window != null) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            window.attributes = window.attributes.apply { setBlurBehindRadius(30) }
+        }
+        onDispose { if (Build.VERSION.SDK_INT >= 31 && window != null) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) }
+    }
+}

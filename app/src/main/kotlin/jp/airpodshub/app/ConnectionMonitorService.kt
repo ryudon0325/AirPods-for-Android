@@ -27,13 +27,16 @@ class ConnectionMonitorService : Service() {
     private var adapter: BluetoothAdapter? = null
     private var profile: BluetoothProfile? = null
     private var client: AapClient? = null
+    private lateinit var overlay: StatusOverlay
+    private var previousMode = 0
+    private var wasConnected = false
     private val listener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(p: Int, proxy: BluetoothProfile) { profile = proxy; refresh() }
         override fun onServiceDisconnected(p: Int) { profile = null; closeClient() }
     }
     private val receiver = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { refresh() } }
     override fun onCreate() {
-        super.onCreate(); running = true
+        super.onCreate(); running = true; overlay = StatusOverlay(this)
         val channel = NotificationChannel("connection", "AirPods接続の監視", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -55,12 +58,18 @@ class ConnectionMonitorService : Service() {
     private fun refresh() {
         try {
             val device = adapter?.bondedDevices?.firstOrNull { it.name?.contains("airpods", true) == true && profile?.getConnectionState(it) == BluetoothProfile.STATE_CONNECTED }
-            if (device == null) { closeClient(); return }
-            if (client == null) { val c = AapClient(adapter, device) { TileService.requestListeningState(this, android.content.ComponentName(this, NoiseTileService::class.java)) }; client = c; ControlBridge.client = c; c.start() }
+            if (device == null) { wasConnected = false; previousMode = 0; closeClient(); return }
+            if (!wasConnected) { wasConnected = true; overlay.show("AirPods 接続済み") }
+            if (client == null) { val c = AapClient(adapter, device) {
+                val mode = client?.mode ?: 0
+                if (previousMode != 0 && mode != 0 && previousMode != mode) overlay.show(when(mode) { 1 -> "オフ"; 2 -> "ノイズキャンセリング"; 3 -> "外部音取り込み"; 4 -> "適応型"; else -> "モード変更" })
+                if (mode != 0) previousMode = mode
+                TileService.requestListeningState(this, android.content.ComponentName(this, NoiseTileService::class.java))
+            }; client = c; ControlBridge.client = c; c.start() }
         } catch (_: SecurityException) { closeClient() }
     }
     private fun closeClient() { val c = client; if (ControlBridge.client === c) ControlBridge.client = null; c?.stop(); client = null }
-    override fun onDestroy() { closeClient(); unregisterReceiver(receiver); profile?.let { adapter?.closeProfileProxy(BluetoothProfile.A2DP, it) }; running = false; super.onDestroy() }
+    override fun onDestroy() { overlay.remove(); closeClient(); unregisterReceiver(receiver); profile?.let { adapter?.closeProfileProxy(BluetoothProfile.A2DP, it) }; running = false; super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
 }
 
