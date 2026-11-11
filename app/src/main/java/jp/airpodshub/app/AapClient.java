@@ -21,6 +21,7 @@ final class AapClient {
     private volatile boolean stopped, ready, confirmed;
     volatile String status = "接続を準備中…";
     volatile int left = -1, right = -1, box = -1, mode = 0;
+    volatile int readCount, bytesReceived, batteryPackets, batteryRecords, controlPackets, otherPackets;
     AapClient(BluetoothAdapter adapter, BluetoothDevice device, Listener listener) { this.adapter = adapter; this.device = device; this.listener = listener; }
     boolean isReady() { return ready && confirmed && !stopped; }
     void start() {
@@ -39,9 +40,10 @@ final class AapClient {
                 ready = true; status = "AirPodsからの応答を待っています…"; update();
                 AapCodec codec = new AapCodec(); byte[] buffer = new byte[2048]; int n;
                 while (!stopped && (n = created.getInputStream().read(buffer)) != -1) {
-                    confirmed = true; status = "AirPodsの設定に接続中";
+                    confirmed = true; readCount++; bytesReceived += n; status = "設定通信のデータを受信中";
                     codec.accept(buffer, n, new AapCodec.Events() {
-                        public void battery(int component, int level, int charge) { if (component == 4) left = level; else if (component == 2) right = level; else if (component == 8) box = level; }
+                        public void packet(int opcode) { if (opcode == 4) batteryPackets++; else if (opcode == 9) controlPackets++; else otherPackets++; }
+                        public void battery(int component, int level, int charge) { batteryRecords++; if (component == 4) left = level; else if (component == 2) right = level; else if (component == 8) box = level; }
                         public void mode(int value) { mode = value; }
                     }); update();
                 }

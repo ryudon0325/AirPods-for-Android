@@ -231,6 +231,7 @@ public class MainActivity extends AppCompatActivity {
             button(noise, "詳細機能に接続", true, this::startAap);
         } else {
             line(noise, aap.status, 12, SUB, false, 14);
+            button(noise, "設定通信の診断", false, this::showAapDiagnostics);
             if (!aap.isReady()) button(noise, "再接続", false, () -> { if (aap != null) aap.stop(); aap = null; startAap(); });
         }
         TextView info = text("このアプリについて", 13, SUB, false); info.setGravity(Gravity.CENTER); info.setMinHeight(dp(54));
@@ -271,6 +272,13 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); if (col == 1) p.leftMargin = dp(8); row.addView(choice, p);
             }
         }
+    }
+    private void showAapDiagnostics() {
+        if (aap == null) return;
+        String result = "設定通信: " + aap.status + "\n受信回数: " + aap.readCount + "\n受信バイト数: " + aap.bytesReceived + "\nバッテリー通知: " + aap.batteryPackets + "\n有効なバッテリー項目: " + aap.batteryRecords + "\n設定通知: " + aap.controlPackets + "\nその他の通知: " + aap.otherPackets;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("設定通信の診断").setMessage(result)
+            .setPositiveButton("コピー", (d,w) -> { android.content.ClipboardManager clip = (android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE); clip.setPrimaryClip(android.content.ClipData.newPlainText("設定通信の診断", result)); Toast.makeText(this, "コピーしました", Toast.LENGTH_SHORT).show(); })
+            .setNegativeButton("閉じる", null).show();
     }
     private boolean canScan() {
         return Build.VERSION.SDK_INT >= 31 ? checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED : checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;

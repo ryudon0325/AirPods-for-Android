@@ -2,7 +2,7 @@ package jp.airpodshub.app;
 
 /** Community-documented AAP packets. See README for sources and compatibility. */
 final class AapCodec {
-    interface Events { void battery(int component, int level, int status); void mode(int mode); }
+    interface Events { void battery(int component, int level, int status); void mode(int mode); default void packet(int opcode) {} }
     private byte[] pending = new byte[0];
     void accept(byte[] data, int length, Events events) {
         byte[] joined = new byte[pending.length + length];
@@ -18,6 +18,7 @@ final class AapCodec {
                 if (count > 10) { i++; continue; }
                 int end = i + 7 + 5 * count;
                 if (end > joined.length) break;
+                events.packet(opcode);
                 for (int n = 0; n < count; n++) {
                     int p = i + 7 + n * 5, component = joined[p] & 255, level = joined[p+2] & 255;
                     if ((component == 2 || component == 4 || component == 8) && level <= 100)
@@ -26,12 +27,13 @@ final class AapCodec {
                 i = end;
             } else if (opcode == 9) {
                 if (i + 11 > joined.length) break;
+                events.packet(opcode);
                 if ((joined[i+6] & 255) == 13) {
                     int mode = joined[i+7] & 255;
                     if (mode >= 1 && mode <= 4) events.mode(mode);
                 }
                 i += 11;
-            } else i += 4;
+            } else { events.packet(opcode); i += 4; }
         }
         int remaining = joined.length - i;
         if (remaining > 512) remaining = 0;
