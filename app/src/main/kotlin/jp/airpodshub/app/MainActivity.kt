@@ -28,7 +28,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -156,12 +166,24 @@ class MainActivity : ComponentActivity() {
 }
 
 private val springSpec = spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
-private val ink = Color(0xFF202A3C)
+private val accent = Color(0xFF0A84FF)
+private val white = Color.White
+private val glassShape = RoundedCornerShape(28.dp)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun AirPodsScreen(state: AirPodsUiState, controlAvailable: Boolean, onNoise: (AncMode) -> Unit, onConversation: (Boolean) -> Unit, onVolume: (Float) -> Unit, onPermission: () -> Unit, onBluetooth: () -> Unit, onConnect: () -> Unit, onOverlay: () -> Unit, overlayEnabled: Boolean, onMonitor: () -> Unit, onStopMonitor: () -> Unit, hasPermission: Boolean) {
-    var expanded by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    SideEffect {
+        (context as? android.app.Activity)?.window?.let { window ->
+            androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
+            @Suppress("DEPRECATION")
+            window.statusBarColor = android.graphics.Color.rgb(15, 23, 42)
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = android.graphics.Color.rgb(30, 27, 75)
+        }
+    }
     var pillText by remember { mutableStateOf("") }
     var pillVisible by remember { mutableStateOf(false) }
     var lastConnection by remember { mutableStateOf<String?>(null) }
@@ -175,61 +197,113 @@ private val ink = Color(0xFF202A3C)
         lastConnection = state.connection; lastMode = state.noiseMode
         if (message != null) { pillText = message; pillVisible = true; kotlinx.coroutines.delay(2000); pillVisible = false }
     }
-    Box(Modifier.fillMaxSize().background(Color(0xFFE9EDF3))) {
-        Box(Modifier.offset(x = (-90).dp, y = 20.dp).size(300.dp).blur(70.dp).background(Color(0xFFB6CFFF), CircleShape))
-        Box(Modifier.align(Alignment.BottomEnd).offset(x = 80.dp, y = 70.dp).size(290.dp).blur(70.dp).background(Color(0xFFD4C8ED), CircleShape))
-        Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column { Text("AIRPODS HUB", color = ink.copy(alpha = .58f), fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.height(6.dp)); Text(state.deviceName, color = ink, fontSize = 23.sp, fontWeight = FontWeight.SemiBold) }
-                TextButton(onClick = { sheet = true }) { Text("詳細", color = ink) }
-            }
-            Spacer(Modifier.height(12.dp)); Text(state.connection, color = ink.copy(alpha = .65f), fontSize = 14.sp, modifier = Modifier.align(Alignment.Start))
-            Spacer(Modifier.height(24.dp))
-            VolumeControl(state.volume) { v -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onVolume(v) }
-            Spacer(Modifier.height(26.dp)); Text("音量", color = ink, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(26.dp))
-            GlassCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().clickable { expanded = !expanded; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column { Text("ノイズコントロール", fontWeight = FontWeight.SemiBold, color = ink); Text(state.noiseMode?.label ?: "接続待ち", fontSize = 12.sp, color = ink.copy(alpha = .58f)) }; Text(if (expanded) "⌃" else "⌄", color = ink, fontSize = 22.sp)
+    Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { scaffoldPadding ->
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0F172A), Color(0xFF1E1B4B)))).padding(scaffoldPadding).systemBarsPadding()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val volumeHeight = (maxHeight * 0.35f).coerceIn(100.dp, 240.dp)
+                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(state.deviceName, color = white, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(state.connection, color = white.copy(alpha = .78f), fontSize = 13.sp, maxLines = 1)
+                        }
+                        TextButton(onClick = { sheet = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("設定", color = white) }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    VolumeControl(state.volume, volumeHeight) { onVolume(it) }
+                    Spacer(Modifier.weight(1f))
+                    NoiseModeCard(state.noiseMode, controlAvailable) { mode -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNoise(mode) }
+                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val connected = state.connection == "接続済み"
+                        ActionButton(if (!hasPermission) "権限を許可" else if (connected) "接続済み・設定" else "接続", Modifier.weight(1f), false) { if (!hasPermission) onPermission() else if (connected) onBluetooth() else onConnect() }
+                        ActionButton(if (state.monitoring) "監視中 · ON" else "監視 · OFF", Modifier.weight(1f), state.monitoring) { if (state.monitoring) onStopMonitor() else onMonitor() }
+                    }
                 }
-                AnimatedVisibility(expanded, enter = expandVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)), exit = shrinkVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))) {
-                    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) { AncMode.entries.forEach { mode -> Text(mode.label + if (!controlAvailable) "  ·  利用不可" else "", color = ink.copy(alpha = if (controlAvailable) 1f else .45f), modifier = Modifier.fillMaxWidth().clickable(enabled = controlAvailable) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNoise(mode) }.padding(vertical = 8.dp)) } }
+            }
+            AnimatedVisibility(pillVisible, modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp), enter = androidx.compose.animation.expandHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)), exit = androidx.compose.animation.shrinkHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))) {
+                Text(pillText, modifier = Modifier.background(Color.Black, CircleShape).padding(horizontal = 24.dp, vertical = 12.dp), color = white, fontSize = 13.sp)
+            }
+            if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Color(0xFF252A3D).copy(alpha = .94f), contentColor = white) {
+                SheetBackgroundBlur()
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+                    Text("設定", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = onBluetooth, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Bluetooth設定を開く", color = white) }
+                    TextButton(onClick = onOverlay, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if (overlayEnabled) "画面上の通知をオフ" else "画面上の通知をオン", color = white) }
+                    Spacer(Modifier.height(24.dp))
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            GlassCard(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { Column { Text("会話検知", color = ink, fontWeight = FontWeight.SemiBold); Text(if (!controlAvailable) "接続待ち" else if (state.conversation == null) "現在の設定は未確認" else if (state.conversation) "オン" else "オフ", color = ink.copy(alpha = .58f), fontSize = 12.sp) }; Switch(checked = state.conversation == true, onCheckedChange = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onConversation(it) }, enabled = controlAvailable) } }
-            Spacer(Modifier.height(22.dp)); if (!hasPermission) Button(onClick = onPermission) { Text("Bluetoothの権限を許可") } else { if (state.connection == "未接続") Button(onClick = onConnect) { Text("接続する") }; OutlinedButton(onClick = onBluetooth) { Text("Bluetooth設定を開く") } }
-            TextButton(onClick = onOverlay) { Text(if (overlayEnabled) "画面上の通知をオフ" else "画面上の通知をオン", color = ink.copy(alpha = .75f)) }
-            Text("画面上の通知は接続状態の監視中に表示されます", color = ink.copy(alpha = .58f), fontSize = 12.sp)
-            TextButton(onClick = if (state.monitoring) onStopMonitor else onMonitor) { Text(if (state.monitoring) "接続状態の監視を停止" else "接続状態を監視", color = ink.copy(alpha = .75f)) }
         }
-        AnimatedVisibility(pillVisible, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp), enter = androidx.compose.animation.expandHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)), exit = androidx.compose.animation.shrinkHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))) {
-            Text(pillText, modifier = Modifier.background(Color(0xFF17191D), CircleShape).padding(horizontal = 24.dp, vertical = 12.dp), color = Color.White, fontSize = 13.sp)
-        }
-        if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Color(0xFFF1F4F9).copy(alpha = 0.88f)) { SheetBackgroundBlur(); DeviceDetails(state); Spacer(Modifier.height(32.dp)) }
     }
 }
-@Composable fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) { Column(modifier.background(Color.White.copy(alpha = .48f), RoundedCornerShape(30.dp)).border(1.dp, Color.White.copy(alpha = .6f), RoundedCornerShape(30.dp)), content = content) }
-@Composable fun VolumeControl(value: Float, onValue: (Float) -> Unit) {
-    val animated by animateFloatAsState(value, springSpec, label = "volume")
-    BoxWithConstraints(Modifier.width(104.dp).height(250.dp).background(Color.White.copy(alpha = .42f), RoundedCornerShape(36.dp)).border(1.dp, Color.White.copy(alpha = .7f), RoundedCornerShape(36.dp)).semantics { contentDescription = "メディア音量"; progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f); setProgress { onValue(it); true } }.pointerInput(Unit) { detectVerticalDragGestures { change, _ -> onValue(1f - change.position.y / size.height); change.consume() } }, contentAlignment = Alignment.BottomCenter) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(animated.coerceIn(0f,1f)).background(Color.White.copy(alpha = .78f), RoundedCornerShape(36.dp)))
-        Text("♪", modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), color = ink.copy(alpha = .7f), fontSize = 24.sp)
-    }
-    Slider(value = value, onValueChange = onValue, modifier = Modifier.width(220.dp), colors = SliderDefaults.colors(thumbColor = Color(0xFF627796), activeTrackColor = Color(0xFF627796)))
-}
-@Composable fun DeviceDetails(state: AirPodsUiState) { Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) { Text(state.deviceName, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = ink); Spacer(Modifier.height(8.dp)); Text(state.connection, color = ink.copy(alpha = .65f)); Spacer(Modifier.height(20.dp)); Text("ケースの開閉はAndroidの標準APIでは取得できません。", color = ink.copy(alpha = .65f), fontSize = 14.sp) } }
-@Preview(showBackground = true) @Composable fun AirPodsPreview() { AirPodsScreen(AirPodsUiState(connection = "接続済み"), false, {}, {}, {}, {}, {}, {}, {}, false, {}, {}, true) }
 
-/** Blur behind the actual sheet window when the OS and device support cross-window blur. */
+@Composable private fun ActionButton(label: String, modifier: Modifier = Modifier, active: Boolean, action: () -> Unit) {
+    Box(modifier.height(52.dp).clip(RoundedCornerShape(18.dp)).background(if (active) accent else white.copy(alpha = .14f)).border(1.dp, white.copy(alpha = .25f), RoundedCornerShape(18.dp)).clickable(onClickLabel = label, onClick = action), contentAlignment = Alignment.Center) {
+        Text(label, color = white, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable private fun NoiseModeCard(selected: AncMode?, enabled: Boolean, onMode: (AncMode) -> Unit) {
+    val modes = listOf(AncMode.OFF, AncMode.TRANSPARENCY, AncMode.ADAPTIVE, AncMode.ANC)
+    val labels = listOf("オフ", "外部音取込", "適応型", "ノイキャン")
+    Column(Modifier.fillMaxWidth().background(white.copy(alpha = .14f), glassShape).border(1.dp, white.copy(alpha = .25f), glassShape).padding(horizontal = 10.dp, vertical = 12.dp)) {
+        Text("ノイズコントロール", modifier = Modifier.padding(start = 10.dp, bottom = 6.dp), color = white, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            modes.forEachIndexed { i, mode ->
+                val isSelected = selected == mode
+                Column(Modifier.weight(1f).heightIn(min = 84.dp).clip(RoundedCornerShape(18.dp)).semantics { role = Role.RadioButton; this.selected = isSelected }.clickable(enabled = enabled, onClickLabel = labels[i]) { onMode(mode) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Box(Modifier.size(56.dp).background(if (isSelected) accent else white.copy(alpha = if (enabled) .14f else .08f), CircleShape).border(1.dp, white.copy(alpha = if (enabled) .25f else .12f), CircleShape), contentAlignment = Alignment.Center) {
+                        ModeGlyph(i, if (enabled) white else white.copy(alpha = .55f))
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(labels[i], color = if (enabled) white else white.copy(alpha = .68f), fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun ModeGlyph(index: Int, tint: Color) {
+    Canvas(Modifier.size(26.dp)) {
+        val w = size.width; val stroke = w * .075f
+        drawArc(tint, 145f, 250f, false, topLeft = Offset(w*.14f,w*.12f), size = androidx.compose.ui.geometry.Size(w*.72f,w*.72f), style = Stroke(stroke, cap = StrokeCap.Round))
+        drawLine(tint, Offset(w*.34f,w*.46f), Offset(w*.34f,w*.72f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w*.66f,w*.46f), Offset(w*.66f,w*.72f), stroke, StrokeCap.Round)
+        when (index) {
+            0 -> drawLine(tint, Offset(w*.16f,w*.82f), Offset(w*.84f,w*.14f), stroke, StrokeCap.Round)
+            1 -> { drawArc(tint, 300f, 58f, false, topLeft = Offset(0f,0f), size = size, style = Stroke(stroke, cap = StrokeCap.Round)); drawArc(tint, 120f, 58f, false, topLeft = Offset(0f,0f), size = size, style = Stroke(stroke, cap = StrokeCap.Round)) }
+            2 -> { drawLine(tint, Offset(w*.5f,0f), Offset(w*.5f,w*.17f), stroke, StrokeCap.Round); drawLine(tint, Offset(w*.42f,w*.08f), Offset(w*.58f,w*.08f), stroke, StrokeCap.Round) }
+        }
+    }
+}
+
+@Composable fun VolumeControl(value: Float, height: Dp = 240.dp, onValue: (Float) -> Unit) {
+    val animated by animateFloatAsState(value, springSpec, label = "volume")
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(46.dp)
+    Box(Modifier.width(92.dp).height(height).clip(shape).background(white.copy(alpha = .14f)).border(1.dp, white.copy(alpha = .25f), shape)
+        .semantics { contentDescription = "メディア音量"; progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f); setProgress { onValue(it.coerceIn(0f, 1f)); true } }
+        .pointerInput(Unit) { detectTapGestures { offset -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onValue((1f - offset.y / size.height).coerceIn(0f, 1f)) } }
+        .pointerInput(Unit) { detectDragGestures(onDragStart = { offset -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onValue((1f - offset.y / size.height).coerceIn(0f, 1f)) }) { change, _ -> onValue((1f - change.position.y / size.height).coerceIn(0f, 1f)); change.consume() } }, contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(animated.coerceIn(0f, 1f)).background(white.copy(alpha = .90f)))
+        SpeakerGlyph(if (value > .18f) Color(0xFF1B2440) else white, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).size(26.dp))
+    }
+}
+@Composable private fun SpeakerGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val p = Path().apply { moveTo(w*.1f,w*.36f); lineTo(w*.30f,w*.36f); lineTo(w*.55f,w*.15f); lineTo(w*.55f,w*.85f); lineTo(w*.30f,w*.64f); lineTo(w*.1f,w*.64f); close() }
+        drawPath(p, color)
+        drawArc(color, -55f, 110f, false, topLeft = Offset(w*.36f,w*.22f), size = androidx.compose.ui.geometry.Size(w*.53f,w*.56f), style = Stroke(w*.065f, cap = StrokeCap.Round))
+    }
+}
+@Preview(showBackground = true, widthDp = 360, heightDp = 800) @Composable fun AirPodsPreview() { AirPodsScreen(AirPodsUiState(connection = "接続済み", noiseMode = AncMode.ANC, controlAvailable = true), true, {}, {}, {}, {}, {}, {}, {}, false, {}, {}, true) }
+
 @Composable fun SheetBackgroundBlur() {
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(view) {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        if (Build.VERSION.SDK_INT >= 31 && window != null) {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.attributes = window.attributes.apply { setBlurBehindRadius(30) }
-        }
+        if (Build.VERSION.SDK_INT >= 31 && window != null) { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND); window.attributes = window.attributes.apply { setBlurBehindRadius(30) } }
         onDispose { if (Build.VERSION.SDK_INT >= 31 && window != null) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND) }
     }
 }

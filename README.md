@@ -1,6 +1,6 @@
 # AirPods Hub
 
-AirPods Pro向けのAndroidアプリ。バージョン3.1ではJetpack Composeで音量とノイズコントロールを表示します。
+AirPods Pro向けのAndroidアプリ。バージョン3.2ではJetpack Composeで音量とノイズコントロールを表示します。
 
 ## インストール
 
@@ -21,3 +21,5 @@ GalaxyとAirPodsの実機で動作することは未検証です。非公開API�
 Android Studio、Android SDK 35、JDK 17以上。Compose UIと状態管理: `app/src/main/kotlin/jp/airpodshub/app/MainActivity.kt`、クイック設定とサービス: `ConnectionMonitorService.kt`、権限とサービス宣言: `app/src/main/AndroidManifest.xml`。AAP通信: `AapClient.java` / `AapCodec.java`。
 
 詳細シートはAndroid 12以降でウィンドウ背面ぼかしを要求します。対応可否は端末・設定に依存します。
+
+バージョン3.2ではダーク画面、直接操作できる縦型音量スライダー、常時表示のノイズモードを追加しました。接続済み状態からの切断はBluetooth設定で行います。
