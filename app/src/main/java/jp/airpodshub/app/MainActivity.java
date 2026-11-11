@@ -28,6 +28,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.graphics.Insets;
 import com.google.android.material.button.MaterialButton;
@@ -54,6 +55,7 @@ public class MainActivity extends AppCompatActivity {
     };
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         BluetoothManager manager = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
         adapter = manager == null ? null : manager.getAdapter();
         IntentFilter filter = new IntentFilter();
@@ -129,26 +131,28 @@ public class MainActivity extends AppCompatActivity {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
         });
-        page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(dp(16), dp(12), dp(16), dp(30)); scroll.addView(page); setContentView(scroll);
+        page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(dp(20), dp(12), dp(20), dp(30)); scroll.addView(page); setContentView(scroll);
+        ViewCompat.requestApplyInsets(scroll);
         scroll.post(() -> { if (currentScroll == scroll) scroll.scrollTo(0, oldScroll); });
         List<BluetoothDevice> devices = pairedAirPods();
         BluetoothDevice device = devices.size() == 1 ? devices.get(0) : null;
         boolean audio = audioConnected(device);
         String deviceName = "AirPods";
         try { if (device != null && device.getName() != null) deviceName = device.getName(); } catch (SecurityException ignored) { }
-        TextView title = text(deviceName, 21, INK, true); title.setGravity(Gravity.CENTER_VERTICAL); title.setMaxLines(2);
-        page.addView(title, new LinearLayout.LayoutParams(-1, dp(48)));
-        EarbudsArt art = new EarbudsArt(this); art.setContentDescription("AirPodsのイラスト");
-        page.addView(art, new LinearLayout.LayoutParams(-1, dp(205)));
+        line(page, "AirPods Hub", 13, SUB, true, 4);
+        TextView title = text(deviceName, 25, INK, true); title.setMaxLines(2);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2); titleParams.topMargin = dp(10); titleParams.bottomMargin = dp(12); page.addView(title, titleParams);
 
         LinearLayout deviceCard = card();
         String status = adapter == null ? "Bluetoothを利用できません" : !hasPermission() ? "Bluetoothの許可が必要です" : devices.size() > 1 ? "AirPodsが複数あります" : device == null ? "AirPodsが見つかりません" : audioProfile == null ? "接続状態を確認中" : audio ? "接続済み" : "未接続";
-        line(deviceCard, status, 17, INK, true, 0);
+        line(deviceCard, "接続状態", 13, SUB, false, 0);
+        line(deviceCard, status, 18, INK, true, 4);
         if (!hasPermission() && adapter != null) {
             line(deviceCard, "AirPodsの状態を確認するには、付近のデバイスを許可してください。", 13, SUB, false, 8);
             button(deviceCard, "アクセスを許可", true, () -> { if (Build.VERSION.SDK_INT >= 31) requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 1); });
             button(deviceCard, "アプリの権限設定", false, () -> { Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS); i.setData(android.net.Uri.parse("package:" + getPackageName())); startActivity(i); });
         } else {
+            line(deviceCard, "バッテリー", 13, SUB, false, 20);
             batteryValues(deviceCard);
             if (devices.size() > 1) line(deviceCard, "使用するAirPods以外のペアリングを解除してください。", 13, SUB, false, 6);
             button(deviceCard, "Bluetooth設定", false, this::bluetoothSettings);
@@ -159,8 +163,8 @@ public class MainActivity extends AppCompatActivity {
         line(noise, aap != null && aap.mode != 0 ? modeName(aap.mode) : "設定を取得していません", 13, SUB, false, 5);
         noiseChoices(noise);
         if (aap == null) {
-            line(noise, "切り替えとバッテリー表示にはAirPodsの設定への接続が必要です。", 12, SUB, false, 12);
-            button(noise, "AirPodsの設定に接続", true, this::startAap);
+            line(noise, "バッテリーの表示とモードの切り替えには接続が必要です。", 12, SUB, false, 12);
+            button(noise, "詳細機能に接続", true, this::startAap);
         } else {
             line(noise, aap.status, 12, SUB, false, 14);
             if (!aap.isReady()) button(noise, "再接続", false, () -> { if (aap != null) aap.stop(); aap = null; startAap(); });
@@ -185,21 +189,23 @@ public class MainActivity extends AppCompatActivity {
         parent.addView(row);
     }
     private void noiseChoices(LinearLayout parent) {
-        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = {"オフ", "ノイキャン", "外部音", "適応型"};
+        String[] names = {"オフ", "ノイズキャンセリング", "外部音取り込み", "適応型"};
         boolean enabled = aap != null && aap.isReady();
-        for (int i = 0; i < names.length; i++) {
-            final int value = i + 1; boolean selected = aap != null && aap.mode == value;
-            LinearLayout choice = new LinearLayout(this); choice.setGravity(Gravity.CENTER_HORIZONTAL); choice.setOrientation(LinearLayout.VERTICAL);
-            choice.setPadding(0, dp(10), 0, dp(5)); choice.setEnabled(enabled); choice.setSelected(selected);
-            choice.setContentDescription(names[i] + (selected ? "、選択中" : "") + (!enabled ? "、接続が必要" : ""));
-            NoiseIcon icon = new NoiseIcon(this, value, selected, enabled); choice.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
-            TextView label = text(names[i], 12, selected ? BLUE : enabled ? INK : SUB, selected); label.setGravity(Gravity.CENTER); label.setMaxLines(1);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(6); choice.addView(label, lp);
-            choice.setOnClickListener(v -> { if (aap != null && aap.isReady()) { aap.setMode(value); render(); } });
-            row.addView(choice, new LinearLayout.LayoutParams(0, -2, 1));
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2); rowParams.topMargin = dp(r == 0 ? 14 : 8); parent.addView(row, rowParams);
+            for (int col = 0; col < 2; col++) {
+                int index = r * 2 + col; final int value = index + 1;
+                boolean selected = aap != null && aap.mode == value;
+                TextView choice = text(names[index], 13, selected ? BLUE : enabled ? INK : SUB, selected);
+                choice.setGravity(Gravity.CENTER); choice.setMinHeight(dp(48)); choice.setPadding(dp(5), dp(4), dp(5), dp(4));
+                choice.setBackground(shape(selected ? Color.rgb(226, 238, 255) : Color.rgb(244, 245, 247), 12));
+                choice.setEnabled(enabled); choice.setSelected(selected);
+                choice.setContentDescription(names[index] + (selected ? "、選択中" : "") + (!enabled ? "、接続が必要" : ""));
+                choice.setOnClickListener(v -> { if (aap != null && aap.isReady()) { aap.setMode(value); render(); } });
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); if (col == 1) p.leftMargin = dp(8); row.addView(choice, p);
+            }
         }
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = dp(8); parent.addView(row, p);
     }
     private String modeName(int mode) { switch (mode) { case 1: return "オフ"; case 2: return "ノイズキャンセリング"; case 3: return "外部音取り込み"; case 4: return "適応型"; default: return "取得待ち"; } }
     private void startAap() {
@@ -211,35 +217,5 @@ public class MainActivity extends AppCompatActivity {
             if (!audioConnected(found.get(0))) { Toast.makeText(this, "先にBluetooth設定でAirPodsを接続してください", Toast.LENGTH_LONG).show(); return; }
             aap = new AapClient(adapter, found.get(0), this::render); aap.start(); render();
         } catch (SecurityException e) { Toast.makeText(this, "Bluetoothの権限を確認してください", Toast.LENGTH_LONG).show(); }
-    }
-    private static final class NoiseIcon extends View {
-        final int mode; final boolean selected, enabled; final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        NoiseIcon(Context c, int mode, boolean selected, boolean enabled) { super(c); this.mode = mode; this.selected = selected; this.enabled = enabled; }
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas); float w = getWidth(), h = getHeight(); canvas.save(); canvas.scale(w / 48f, h / 48f);
-            p.setStyle(Paint.Style.FILL); p.setColor(selected ? BLUE : Color.rgb(239, 241, 244)); canvas.drawCircle(24, 24, 24, p);
-            p.setColor(selected ? Color.WHITE : enabled ? Color.rgb(90, 95, 101) : Color.rgb(162, 167, 174)); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2); p.setStrokeCap(Paint.Cap.ROUND);
-            canvas.drawArc(new RectF(13, 12, 35, 34), 145, 250, false, p);
-            canvas.drawLine(19, 22, 19, 29, p); canvas.drawLine(29, 22, 29, 29, p);
-            if (mode == 1) canvas.drawLine(13, 34, 35, 12, p);
-            else if (mode == 3) { canvas.drawArc(new RectF(8, 8, 40, 40), 305, 65, false, p); canvas.drawArc(new RectF(8, 8, 40, 40), 125, 65, false, p); }
-            else if (mode == 4) { canvas.drawLine(24, 9, 24, 13, p); canvas.drawLine(22, 11, 26, 11, p); }
-            p.setStyle(Paint.Style.FILL); canvas.restore();
-        }
-    }
-    private static final class EarbudsArt extends View {
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        EarbudsArt(Context c) { super(c); }
-        private void rounded(Canvas c, float l, float t, float r, float b, float radius, int color) { p.setColor(color); p.setStyle(Paint.Style.FILL); c.drawRoundRect(l,t,r,b,radius,radius,p); }
-        @Override protected void onDraw(Canvas c) {
-            super.onDraw(c); float scale = Math.min(getWidth() / 300f, getHeight() / 190f); c.save(); c.translate((getWidth()-300*scale)/2f, (getHeight()-190*scale)/2f); c.scale(scale,scale);
-            p.setColor(Color.argb(14, 50, 60, 70)); c.drawOval(58,158,242,174,p);
-            rounded(c,76,72,224,163,30,Color.rgb(218,222,226)); rounded(c,78,70,222,160,29,Color.WHITE);
-            p.setColor(Color.rgb(228,230,233)); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.4f); c.drawRoundRect(78,70,222,160,29,29,p); c.drawLine(80,109,220,109,p); p.setStyle(Paint.Style.FILL);
-            rounded(c,145,126,155,130,2,Color.rgb(216,220,223));
-            c.save(); c.rotate(-11, 100, 65); rounded(c,87,51,107,117,10,Color.rgb(224,227,230)); rounded(c,85,49,105,114,10,Color.WHITE); p.setColor(Color.WHITE); c.drawOval(69,35,111,67,p); p.setColor(Color.rgb(92,98,104)); c.drawOval(72,44,80,52,p); c.restore();
-            c.save(); c.rotate(11, 200, 65); rounded(c,193,51,213,117,10,Color.rgb(224,227,230)); rounded(c,195,49,215,114,10,Color.WHITE); p.setColor(Color.WHITE); c.drawOval(189,35,231,67,p); p.setColor(Color.rgb(92,98,104)); c.drawOval(220,44,228,52,p); c.restore();
-            c.restore();
-        }
     }
 }
