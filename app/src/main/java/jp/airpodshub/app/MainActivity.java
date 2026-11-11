@@ -346,15 +346,27 @@ public class MainActivity extends AppCompatActivity {
     }
     private void connectAudio(BluetoothDevice device) {
         if (connecting) return;
-        if (adapter == null || audioProfile == null || !hasPermission()) { bluetoothSettings(); return; }
+        if (adapter == null || !hasPermission()) { bluetoothSettings(); return; }
+        if (audioProfile == null) {
+            connectProfile();
+            Toast.makeText(this, "Bluetoothの準備中です。少し待ってからもう一度お試しください", Toast.LENGTH_LONG).show();
+            return;
+        }
         connecting = true; render();
+        BluetoothProfile profile = audioProfile;
         new Thread(() -> {
             boolean requested = false;
             try {
-                HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/BluetoothA2dp;");
-                Object result = audioProfile.getClass().getMethod("connect", BluetoothDevice.class).invoke(audioProfile, device);
-                requested = Boolean.TRUE.equals(result);
+                HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/BluetoothDevice;", "Landroid/bluetooth/BluetoothA2dp;");
+                Object result = BluetoothDevice.class.getMethod("connect").invoke(device);
+                requested = result instanceof Integer ? ((Integer) result) == 0 : Boolean.TRUE.equals(result);
             } catch (Exception | LinkageError ignored) { }
+            if (!requested) {
+                try {
+                    Object result = profile.getClass().getMethod("connect", BluetoothDevice.class).invoke(profile, device);
+                    requested = Boolean.TRUE.equals(result);
+                } catch (Exception | LinkageError ignored) { }
+            }
             final boolean started = requested;
             handler.postDelayed(() -> {
                 connecting = false;
@@ -363,7 +375,7 @@ public class MainActivity extends AppCompatActivity {
                     Toast.makeText(this, "アプリから接続できませんでした。Bluetooth設定で接続してください", Toast.LENGTH_LONG).show();
                     bluetoothSettings();
                 } else { render(); maybeStartAap(); }
-            }, started ? 12000 : 0);
+            }, started ? 12000 : 1000);
         }, "connect-airpods").start();
     }
     private String modeName(int mode) { switch (mode) { case 1: return "オフ"; case 2: return "ノイズキャンセリング"; case 3: return "外部音取り込み"; case 4: return "適応型"; default: return "取得待ち"; } }
