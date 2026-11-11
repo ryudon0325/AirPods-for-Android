@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 
 /** Experimental Classic Bluetooth AAP connection, active only while the screen is open. */
-final class AapClient {
+public final class AapClient {
     interface Listener { void changed(); }
     private final BluetoothAdapter adapter;
     private final BluetoothDevice device;
