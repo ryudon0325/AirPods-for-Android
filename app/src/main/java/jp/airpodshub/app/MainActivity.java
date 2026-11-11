@@ -19,6 +19,9 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import org.lsposed.hiddenapibypass.HiddenApiBypass;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -46,12 +49,28 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout page;
     private AapClient aap;
     private ScrollView currentScroll;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean connecting;
+    private boolean foreground;
+    private int genericBattery = -1;
     private final BluetoothProfile.ServiceListener profileListener = new BluetoothProfile.ServiceListener() {
-        @Override public void onServiceConnected(int profile, BluetoothProfile proxy) { audioProfile = proxy; render(); }
+        @Override public void onServiceConnected(int profile, BluetoothProfile proxy) { audioProfile = proxy; render(); maybeStartAap(); }
         @Override public void onServiceDisconnected(int profile) { audioProfile = null; render(); }
     };
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { render(); }
+        @Override public void onReceive(Context context, Intent intent) {
+            if ("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED".equals(intent.getAction())) {
+                BluetoothDevice d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                List<BluetoothDevice> paired = pairedAirPods();
+                if (d != null && paired.size() == 1 && d.equals(paired.get(0))) { int v = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1); genericBattery = v >= 0 && v <= 100 ? v : -1; }
+            }
+            if (BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED.equals(intent.getAction()) && intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_DISCONNECTED) {
+                BluetoothDevice changed = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                List<BluetoothDevice> paired = pairedAirPods();
+                if (changed != null && paired.size() == 1 && changed.equals(paired.get(0))) { if (aap != null) aap.stop(); aap = null; genericBattery = -1; }
+            }
+            render(); maybeStartAap();
+        }
     };
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -63,14 +82,15 @@ public class MainActivity extends AppCompatActivity {
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         filter.addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
         filter.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
+        filter.addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED");
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
         else registerReceiver(receiver, filter);
         receiverRegistered = true;
         render();
         if (hasPermission()) connectProfile();
     }
-    @Override protected void onResume() { super.onResume(); render(); }
-    @Override protected void onStop() { super.onStop(); if (aap != null) { aap.stop(); aap = null; } }
+    @Override protected void onResume() { super.onResume(); foreground = true; render(); maybeStartAap(); }
+    @Override protected void onStop() { foreground = false; super.onStop(); if (aap != null) { aap.stop(); aap = null; } }
     @Override protected void onDestroy() {
         if (receiverRegistered) unregisterReceiver(receiver);
         if (adapter != null && audioProfile != null) adapter.closeProfileProxy(BluetoothProfile.A2DP, audioProfile);
@@ -154,6 +174,12 @@ public class MainActivity extends AppCompatActivity {
         } else {
             line(deviceCard, "バッテリー", 13, SUB, false, 20);
             batteryValues(deviceCard);
+            if (device != null && audio) {
+                int reported = readSystemBattery(device);
+                if (reported >= 0) genericBattery = reported;
+                if (genericBattery >= 0) line(deviceCard, "端末が報告する残量: " + genericBattery + "%", 12, SUB, false, 8);
+            } else genericBattery = -1;
+            if (device != null && !audio) button(deviceCard, connecting ? "接続中…" : "接続する", true, () -> connectAudio(device));
             if (devices.size() > 1) line(deviceCard, "使用するAirPods以外のペアリングを解除してください。", 13, SUB, false, 6);
             button(deviceCard, "Bluetooth設定", false, this::bluetoothSettings);
         }
@@ -206,6 +232,42 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); if (col == 1) p.leftMargin = dp(8); row.addView(choice, p);
             }
         }
+    }
+    private void maybeStartAap() {
+        if (!foreground || aap != null || !hasPermission()) return;
+        List<BluetoothDevice> devices = pairedAirPods();
+        if (devices.size() == 1 && audioConnected(devices.get(0))) {
+            aap = new AapClient(adapter, devices.get(0), this::render); aap.start(); render();
+        }
+    }
+    private int readSystemBattery(BluetoothDevice device) {
+        try {
+            HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/BluetoothDevice;");
+            Object result = BluetoothDevice.class.getMethod("getBatteryLevel").invoke(device);
+            int level = (Integer) result; return level >= 0 && level <= 100 ? level : -1;
+        } catch (Exception | LinkageError e) { return -1; }
+    }
+    private void connectAudio(BluetoothDevice device) {
+        if (connecting) return;
+        if (adapter == null || audioProfile == null || !hasPermission()) { bluetoothSettings(); return; }
+        connecting = true; render();
+        new Thread(() -> {
+            boolean requested = false;
+            try {
+                HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/BluetoothA2dp;");
+                Object result = audioProfile.getClass().getMethod("connect", BluetoothDevice.class).invoke(audioProfile, device);
+                requested = Boolean.TRUE.equals(result);
+            } catch (Exception | LinkageError ignored) { }
+            final boolean started = requested;
+            handler.postDelayed(() -> {
+                connecting = false;
+                if (!foreground) return;
+                if (!audioConnected(device)) {
+                    Toast.makeText(this, "アプリから接続できませんでした。Bluetooth設定で接続してください", Toast.LENGTH_LONG).show();
+                    bluetoothSettings();
+                } else { render(); maybeStartAap(); }
+            }, started ? 12000 : 0);
+        }, "connect-airpods").start();
     }
     private String modeName(int mode) { switch (mode) { case 1: return "オフ"; case 2: return "ノイズキャンセリング"; case 3: return "外部音取り込み"; case 4: return "適応型"; default: return "取得待ち"; } }
     private void startAap() {
