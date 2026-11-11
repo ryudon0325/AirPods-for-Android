@@ -3,7 +3,7 @@ AirPodsをAndroidで使えるようにするソフトウエアの開発。
 
 ## インストール
 
-GitHubにログインして [AirPods-Hub.zip](AirPods-Hub.zip) をダウンロードし、Galaxyの「マイファイル」で解凍して中のAPKを開いてください。バージョン1.8は以前と同じ署名鍵で署名しているため、以前のバージョンを更新できます。
+GitHubにログインして [AirPods-Hub.zip](AirPods-Hub.zip) をダウンロードし、Galaxyの「マイファイル」で解凍して中のAPKを開いてください。バージョン1.9は以前と同じ署名鍵で署名しているため、以前のバージョンを更新できます。
 
 ## 機能
 
@@ -21,3 +21,5 @@ Android Studio、Android SDK 35、JDK 17以上。Android 8.0以上。AAPはApple
 通信仕様は[LibrePodsのAAP資料](https://github.com/librepods-org/librepods/blob/main/docs/AAP%20Definitions.md)と[GreenPodsの実装](https://github.com/andrewkomkov/GreenPods)を参照しています。非公開Android APIへのアクセスに[HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass)を利用します。
 
 AirPods Pro 3の近接広告から、選択した近くの端末の推定バッテリーを表示できます（10%刻み、端末の識別は要確認）。
+
+残量検索はBluetooth信号の受信のため位置情報権限を要求します。端末の位置を取得・送信しません。

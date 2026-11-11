@@ -140,6 +140,7 @@ public class MainActivity extends AppCompatActivity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == 1 && hasPermission()) connectProfile();
         if (request == 2 && canScan()) searchBattery();
+        if (request == 3 && canScan() && hasPreciseLocation()) searchBattery();
         render();
     }
     private int dp(float n) { return (int)(n * getResources().getDisplayMetrics().density + .5f); }
@@ -274,12 +275,22 @@ public class MainActivity extends AppCompatActivity {
     private boolean canScan() {
         return Build.VERSION.SDK_INT >= 31 ? checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED : checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
+    private boolean hasPreciseLocation() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
     private void stopScan() {
         if (scanner != null) { try { scanner.stopScan(scanCallback); } catch (SecurityException ignored) { } scanner = null; }
     }
     private void searchBattery() {
         if (adapter == null || !hasPermission()) { Toast.makeText(this, "付近のデバイスを許可してください", Toast.LENGTH_LONG).show(); return; }
         if (!canScan()) { requestPermissions(new String[]{Build.VERSION.SDK_INT >= 31 ? Manifest.permission.BLUETOOTH_SCAN : Manifest.permission.ACCESS_FINE_LOCATION}, 2); return; }
+        if (!hasPreciseLocation()) {
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("位置情報の権限について")
+                .setMessage("AirPodsのバッテリー情報を含むBluetooth信号を受信するため、Androidの位置情報権限が必要です。このアプリは端末の位置を取得・送信しません。次の画面で「正確な位置情報」と「アプリの使用中のみ」を選んでください。")
+                .setPositiveButton("続ける", (d,w) -> requestPermissions(Build.VERSION.SDK_INT >= 31 ? new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION} : new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 3))
+                .setNegativeButton("キャンセル", null).show(); return;
+        }
         try {
             stopScan(); candidates.clear(); scanTotal = 0; appleTotal = 0; scanError = 0; scanFormats.clear(); beaconAddress = null; beaconUpdated = 0;
             scanner = adapter.getBluetoothLeScanner();
@@ -296,7 +307,7 @@ public class MainActivity extends AppCompatActivity {
             }, 10000);
             handler.postDelayed(() -> {
                 if (!foreground || scanner == null) return;
-                if (candidates.isEmpty()) { stopScan(); String diagnostics = "検出したBLE通知: " + scanTotal + "\nApple製品の通知: " + appleTotal + "\n検索エラー: " + (scanError == 0 ? "なし" : scanError) + "\n位置情報サービス: " + (Build.VERSION.SDK_INT < 28 ? "不明" : ((LocationManager)getSystemService(LOCATION_SERVICE)).isLocationEnabled() ? "オン" : "オフ") + "\n" + (scanFormats.isEmpty() ? "形式情報なし" : android.text.TextUtils.join("\n", scanFormats));
+                if (candidates.isEmpty()) { stopScan(); String diagnostics = "検出したBLE通知: " + scanTotal + "\nApple製品の通知: " + appleTotal + "\n位置情報権限: " + (hasPreciseLocation() ? "許可" : "未許可") + "\n検索エラー: " + (scanError == 0 ? "なし" : scanError) + "\n位置情報サービス: " + (Build.VERSION.SDK_INT < 28 ? "不明" : ((LocationManager)getSystemService(LOCATION_SERVICE)).isLocationEnabled() ? "オン" : "オフ") + "\n" + (scanFormats.isEmpty() ? "形式情報なし" : android.text.TextUtils.join("\n", scanFormats));
                     new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("残量の情報が見つかりません")
                         .setMessage("ケースを開き、イヤホンを入れた状態でもう一度試してください。解決しない場合は、下の診断情報を共有してください。\n\n" + diagnostics)
                         .setPositiveButton("診断情報をコピー", (d,w) -> { android.content.ClipboardManager clip = (android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE); clip.setPrimaryClip(android.content.ClipData.newPlainText("BLE診断", diagnostics)); Toast.makeText(this, "コピーしました", Toast.LENGTH_SHORT).show(); })
