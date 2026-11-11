@@ -200,7 +200,7 @@ private val glassShape = RoundedCornerShape(28.dp)
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { scaffoldPadding ->
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0F172A), Color(0xFF1E1B4B)))).padding(scaffoldPadding).systemBarsPadding()) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val volumeHeight = (maxHeight * 0.35f).coerceIn(100.dp, 240.dp)
+                val volumeHeight = (maxHeight * 0.29f).coerceIn(100.dp, 190.dp)
                 Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
@@ -210,10 +210,17 @@ private val glassShape = RoundedCornerShape(28.dp)
                         TextButton(onClick = { sheet = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("設定", color = white) }
                     }
                     Spacer(Modifier.weight(1f))
-                    VolumeControl(state.volume, volumeHeight) { onVolume(it) }
-                    Spacer(Modifier.weight(1f))
                     NoiseModeCard(state.noiseMode, controlAvailable) { mode -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNoise(mode) }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Row(Modifier.fillMaxWidth().height(volumeHeight + 20.dp).background(white.copy(alpha = .10f), glassShape).border(1.dp, white.copy(alpha = .22f), glassShape).padding(horizontal = 22.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("メディア", color = white.copy(alpha = .78f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(4.dp))
+                            Text("${(state.volume * 100).toInt()}%", color = white, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        VolumeControl(state.volume, volumeHeight) { onVolume(it) }
+                    }
+                    Spacer(Modifier.weight(1f))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val connected = state.connection == "接続済み"
                         ActionButton(if (!hasPermission) "権限を許可" else if (connected) "接続済み・設定" else "接続", Modifier.weight(1f), false) { if (!hasPermission) onPermission() else if (connected) onBluetooth() else onConnect() }
