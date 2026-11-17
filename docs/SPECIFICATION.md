@@ -1,7 +1,7 @@
 # AirPods Hub 仕様書
 
-対象：バージョン 3.3（versionCode 16）  
-更新日：2026-11-12  
+対象：バージョン 3.4（versionCode 17）  
+更新日：2026-11-17  
 状態：試作・実機検証待ち
 
 この仕様書は、現在のコードに実装されている挙動を記載する。今後の予定や実機での動作保証を示すものではない。
@@ -98,11 +98,11 @@ AirPodsの名前から `AirPods` を取り除いた場合は検出できない�
 | `StatusOverlay.kt` | 他アプリ上の通知ピルと表示期間の管理 |
 | `AndroidManifest.xml` | 権限、Activity、サービスとタイルの宣言 |
 
-主な技術はJetpack Compose、Material 3、`AudioManager`、`BluetoothAdapter`／`BluetoothProfile`、`TileService`、Foreground Service、`NotificationCompat`、`WindowManager`。AAP接続・接続要求にはHiddenApiBypassとAndroid非公開APIを利用する。
+主な技術はJetpack Compose、Material 3 1.4.0（Android 12以降はダークのダイナミックカラーを使用）、`AudioManager`、`BluetoothAdapter`／`BluetoothProfile`、`TileService`、Foreground Service、`NotificationCompat`、`WindowManager`。AAP接続・接続要求にはHiddenApiBypassとAndroid非公開APIを利用する。
 
 ## 6. 検証の範囲と残課題
 
-- バージョン3.3のビルドとデバッグ署名を確認済み。
+- バージョン3.4のビルドとデバッグ署名を確認済み。
 - Galaxy S26／AirPods Pro 3での画面表示、接続、モード変更、通知、タイルは未検証。
 - 通信の可否、接続復帰、端末の画面サイズ・文字サイズによる表示、権限拒否時の挙動は実機での確認が必要。
 - 過去のバッテリー取得は安定しなかったため、現在の画面から除外している。

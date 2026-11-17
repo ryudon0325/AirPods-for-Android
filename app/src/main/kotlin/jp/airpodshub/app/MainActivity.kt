@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -115,7 +116,7 @@ class MainActivity : ComponentActivity() {
         val filter = IntentFilter().apply { addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED); addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED); addAction(BluetoothAdapter.ACTION_STATE_CHANGED); addAction("android.media.VOLUME_CHANGED_ACTION") }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_EXPORTED); registered = true
         if (hasBluetooth()) connectProfile()
-        setContent { LaunchedEffect(Unit) { while (true) { model.updateNoise(); model.setMonitoring(ConnectionMonitorService.running); kotlinx.coroutines.delay(1000) } }; val state by model.state.collectAsState(); AirPodsScreen(state, state.controlAvailable, onNoise = model::setNoise, onConversation = model::setConversation, onVolume = model::setVolume, onPermission = { if (Build.VERSION.SDK_INT >= 31) requestBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT) }, onBluetooth = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }, onConnect = ::connectAirPods, onOverlay = ::toggleOverlay, overlayEnabled = overlayEnabled, onMonitor = { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS) else startMonitoring() }, onStopMonitor = { stopService(Intent(this, ConnectionMonitorService::class.java)); model.setMonitoring(false) }, hasPermission = hasBluetooth()) }
+        setContent { LaunchedEffect(Unit) { while (true) { model.updateNoise(); model.setMonitoring(ConnectionMonitorService.running); kotlinx.coroutines.delay(1000) } }; val state by model.state.collectAsState(); HubTheme { AirPodsScreen(state, state.controlAvailable, onNoise = model::setNoise, onConversation = model::setConversation, onVolume = model::setVolume, onPermission = { if (Build.VERSION.SDK_INT >= 31) requestBluetooth.launch(Manifest.permission.BLUETOOTH_CONNECT) }, onBluetooth = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }, onConnect = ::connectAirPods, onOverlay = ::toggleOverlay, overlayEnabled = overlayEnabled, onMonitor = { if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestNotification.launch(Manifest.permission.POST_NOTIFICATIONS) else startMonitoring() }, onStopMonitor = { stopService(Intent(this, ConnectionMonitorService::class.java)); model.setMonitoring(false) }, hasPermission = hasBluetooth()) } }
     }
     override fun onResume() { super.onResume(); AppVisibility.foreground = true; if (overlayRequestPending) { overlayRequestPending = false; if (Settings.canDrawOverlays(this)) getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("overlay", true).apply() }; overlayEnabled = Settings.canDrawOverlays(this) && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("overlay", false); model.refreshVolume(); refreshConnection() }
     override fun onStop() { AppVisibility.foreground = false; stopLocalClient(); super.onStop() }
@@ -166,12 +167,23 @@ class MainActivity : ComponentActivity() {
 }
 
 private val springSpec = spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
-private val accent = Color(0xFF0A84FF)
-private val white = Color.White
+@Composable private fun HubTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val colors = if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(context) else darkColorScheme(
+        primary = Color(0xFFC8C3FF), onPrimary = Color(0xFF302C60),
+        primaryContainer = Color(0xFF484379), onPrimaryContainer = Color(0xFFE4DFFF),
+        secondaryContainer = Color(0xFF45465A), onSecondaryContainer = Color(0xFFE1E0F9),
+        surface = Color(0xFF14131B), onSurface = Color(0xFFE7E1EC),
+        surfaceVariant = Color(0xFF49454F), onSurfaceVariant = Color(0xFFCAC4D0), outline = Color(0xFF938F99)
+    )
+    MaterialTheme(colorScheme = colors, content = content)
+}
 private val glassShape = RoundedCornerShape(28.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun AirPodsScreen(state: AirPodsUiState, controlAvailable: Boolean, onNoise: (AncMode) -> Unit, onConversation: (Boolean) -> Unit, onVolume: (Float) -> Unit, onPermission: () -> Unit, onBluetooth: () -> Unit, onConnect: () -> Unit, onOverlay: () -> Unit, overlayEnabled: Boolean, onMonitor: () -> Unit, onStopMonitor: () -> Unit, hasPermission: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val white = colors.onSurface
     var sheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -179,9 +191,9 @@ private val glassShape = RoundedCornerShape(28.dp)
         (context as? android.app.Activity)?.window?.let { window ->
             androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
             @Suppress("DEPRECATION")
-            window.statusBarColor = android.graphics.Color.rgb(15, 23, 42)
+            window.statusBarColor = colors.surface.toArgb()
             @Suppress("DEPRECATION")
-            window.navigationBarColor = android.graphics.Color.rgb(30, 27, 75)
+            window.navigationBarColor = colors.surface.toArgb()
         }
     }
     var pillText by remember { mutableStateOf("") }
@@ -198,25 +210,25 @@ private val glassShape = RoundedCornerShape(28.dp)
         if (message != null) { pillText = message; pillVisible = true; kotlinx.coroutines.delay(2000); pillVisible = false }
     }
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { scaffoldPadding ->
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0F172A), Color(0xFF1E1B4B)))).padding(scaffoldPadding).systemBarsPadding()) {
+        Box(Modifier.fillMaxSize().background(colors.surface).padding(scaffoldPadding).systemBarsPadding()) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val volumeHeight = (maxHeight * 0.29f).coerceIn(100.dp, 190.dp)
                 Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text(state.deviceName, color = white, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(state.connection, color = white.copy(alpha = .78f), fontSize = 13.sp, maxLines = 1)
+                            Text(state.deviceName, color = white, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                            Text(state.connection, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         }
                         TextButton(onClick = { sheet = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("設定", color = white) }
                     }
                     Spacer(Modifier.weight(1f))
                     NoiseModeCard(state.noiseMode, controlAvailable) { mode -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNoise(mode) }
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth().height(volumeHeight + 20.dp).background(white.copy(alpha = .10f), glassShape).border(1.dp, white.copy(alpha = .22f), glassShape).padding(horizontal = 22.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth().height(volumeHeight + 20.dp).background(colors.surfaceContainerHigh, glassShape).padding(horizontal = 22.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text("メディア", color = white.copy(alpha = .78f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("メディア", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                             Spacer(Modifier.height(4.dp))
-                            Text("${(state.volume * 100).toInt()}%", color = white, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${(state.volume * 100).toInt()}%", color = white, style = MaterialTheme.typography.headlineMedium)
                         }
                         VolumeControl(state.volume, volumeHeight) { onVolume(it) }
                     }
@@ -231,7 +243,7 @@ private val glassShape = RoundedCornerShape(28.dp)
             AnimatedVisibility(pillVisible, modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp), enter = androidx.compose.animation.expandHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)), exit = androidx.compose.animation.shrinkHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))) {
                 Text(pillText, modifier = Modifier.background(Color.Black, CircleShape).padding(horizontal = 24.dp, vertical = 12.dp), color = white, fontSize = 13.sp)
             }
-            if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Color(0xFF252A3D).copy(alpha = .94f), contentColor = white) {
+            if (sheet) ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = colors.surfaceContainerHigh, contentColor = white) {
                 SheetBackgroundBlur()
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                     Text("設定", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -246,25 +258,35 @@ private val glassShape = RoundedCornerShape(28.dp)
 }
 
 @Composable private fun ActionButton(label: String, modifier: Modifier = Modifier, active: Boolean, action: () -> Unit) {
-    Box(modifier.height(52.dp).clip(RoundedCornerShape(18.dp)).background(if (active) accent else white.copy(alpha = .14f)).border(1.dp, white.copy(alpha = .25f), RoundedCornerShape(18.dp)).clickable(onClickLabel = label, onClick = action), contentAlignment = Alignment.Center) {
-        Text(label, color = white, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Center)
+    FilledTonalButton(onClick = action, modifier = modifier.height(52.dp), shape = RoundedCornerShape(26.dp),
+        colors = if (active) ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) else ButtonDefaults.filledTonalButtonColors(),
+        contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 
 @Composable private fun NoiseModeCard(selected: AncMode?, enabled: Boolean, onMode: (AncMode) -> Unit) {
     val modes = listOf(AncMode.OFF, AncMode.TRANSPARENCY, AncMode.ADAPTIVE, AncMode.ANC)
     val labels = listOf("オフ", "外部音取込", "適応型", "ノイキャン")
-    Column(Modifier.fillMaxWidth().background(white.copy(alpha = .14f), glassShape).border(1.dp, white.copy(alpha = .25f), glassShape).padding(horizontal = 10.dp, vertical = 12.dp)) {
-        Text("ノイズコントロール", modifier = Modifier.padding(start = 10.dp, bottom = 6.dp), color = white, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            modes.forEachIndexed { i, mode ->
-                val isSelected = selected == mode
-                Column(Modifier.weight(1f).heightIn(min = 84.dp).clip(RoundedCornerShape(18.dp)).semantics { role = Role.RadioButton; this.selected = isSelected }.clickable(enabled = enabled, onClickLabel = labels[i]) { onMode(mode) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.size(56.dp).background(if (isSelected) accent else white.copy(alpha = if (enabled) .14f else .08f), CircleShape).border(1.dp, white.copy(alpha = if (enabled) .25f else .12f), CircleShape), contentAlignment = Alignment.Center) {
-                        ModeGlyph(i, if (enabled) white else white.copy(alpha = .55f))
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier = Modifier.fillMaxWidth(), shape = glassShape, color = colors.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
+            Text("ノイズコントロール", modifier = Modifier.padding(start = 10.dp, bottom = 6.dp), color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                modes.forEachIndexed { i, mode ->
+                    val isSelected = selected == mode
+                    Column(Modifier.weight(1f).heightIn(min = 84.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        FilledIconToggleButton(checked = isSelected, onCheckedChange = { onMode(mode) }, enabled = enabled,
+                            modifier = Modifier.size(56.dp).semantics { contentDescription = labels[i] },
+                            colors = IconButtonDefaults.filledIconToggleButtonColors(
+                                containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
+                                checkedContainerColor = colors.primary, checkedContentColor = colors.onPrimary,
+                                disabledContainerColor = colors.onSurface.copy(alpha = .12f), disabledContentColor = colors.onSurface.copy(alpha = .38f))) {
+                            ModeGlyph(i, LocalContentColor.current)
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(labels[i], color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .6f), style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = TextAlign.Center)
                     }
-                    Spacer(Modifier.height(5.dp))
-                    Text(labels[i], color = if (enabled) white else white.copy(alpha = .68f), fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -288,13 +310,14 @@ private val glassShape = RoundedCornerShape(28.dp)
 @Composable fun VolumeControl(value: Float, height: Dp = 240.dp, onValue: (Float) -> Unit) {
     val animated by animateFloatAsState(value, springSpec, label = "volume")
     val haptic = LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(46.dp)
-    Box(Modifier.width(92.dp).height(height).clip(shape).background(white.copy(alpha = .14f)).border(1.dp, white.copy(alpha = .25f), shape)
+    Box(Modifier.width(92.dp).height(height).clip(shape).background(colors.surfaceVariant).border(1.dp, colors.outline, shape)
         .semantics { contentDescription = "メディア音量"; progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f); setProgress { onValue(it.coerceIn(0f, 1f)); true } }
         .pointerInput(Unit) { detectTapGestures { offset -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onValue((1f - offset.y / size.height).coerceIn(0f, 1f)) } }
         .pointerInput(Unit) { detectDragGestures(onDragStart = { offset -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onValue((1f - offset.y / size.height).coerceIn(0f, 1f)) }) { change, _ -> onValue((1f - change.position.y / size.height).coerceIn(0f, 1f)); change.consume() } }, contentAlignment = Alignment.BottomCenter) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(animated.coerceIn(0f, 1f)).background(white.copy(alpha = .90f)))
-        SpeakerGlyph(if (value > .18f) Color(0xFF1B2440) else white, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).size(26.dp))
+        Box(Modifier.fillMaxWidth().fillMaxHeight(animated.coerceIn(0f, 1f)).background(colors.primary))
+        SpeakerGlyph(if (value > .18f) colors.onPrimary else colors.onSurfaceVariant, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).size(26.dp))
     }
 }
 @Composable private fun SpeakerGlyph(color: Color, modifier: Modifier = Modifier) {
@@ -304,7 +327,7 @@ private val glassShape = RoundedCornerShape(28.dp)
         drawArc(color, -55f, 110f, false, topLeft = Offset(w*.36f,w*.22f), size = androidx.compose.ui.geometry.Size(w*.53f,w*.56f), style = Stroke(w*.065f, cap = StrokeCap.Round))
     }
 }
-@Preview(showBackground = true, widthDp = 360, heightDp = 800) @Composable fun AirPodsPreview() { AirPodsScreen(AirPodsUiState(connection = "接続済み", noiseMode = AncMode.ANC, controlAvailable = true), true, {}, {}, {}, {}, {}, {}, {}, false, {}, {}, true) }
+@Preview(showBackground = true, widthDp = 360, heightDp = 800) @Composable fun AirPodsPreview() { HubTheme { AirPodsScreen(AirPodsUiState(connection = "接続済み", noiseMode = AncMode.ANC, controlAvailable = true), true, {}, {}, {}, {}, {}, {}, {}, false, {}, {}, true) } }
 
 @Composable fun SheetBackgroundBlur() {
     val view = androidx.compose.ui.platform.LocalView.current
