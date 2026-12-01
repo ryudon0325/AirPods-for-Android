@@ -176,7 +176,7 @@ private val springSpec = spring<Float>(dampingRatio = Spring.DampingRatioLowBoun
         surface = Color(0xFF14131B), onSurface = Color(0xFFE7E1EC),
         surfaceVariant = Color(0xFF49454F), onSurfaceVariant = Color(0xFFCAC4D0), outline = Color(0xFF938F99)
     )
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialExpressiveTheme(colorScheme = colors, content = content)
 }
 private val glassShape = RoundedCornerShape(28.dp)
 

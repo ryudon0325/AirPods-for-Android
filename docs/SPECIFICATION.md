@@ -1,7 +1,7 @@
 # AirPods Hub 仕様書
 
-対象：バージョン 3.4（versionCode 17）  
-更新日：2026-11-17  
+対象：バージョン 3.5（versionCode 18）  
+更新日：2026-12-01  
 状態：試作・実機検証待ち
 
 この仕様書は、現在のコードに実装されている挙動を記載する。今後の予定や実機での動作保証を示すものではない。
@@ -12,9 +12,9 @@ AirPods Proを利用するAndroid端末で、オーディオ接続状態、メ�
 
 | 項目 | 現在の仕様 |
 | --- | --- |
-| アプリID | `jp.airpodshub.app` |
+| アプリID | 通常版 `jp.airpodshub.app`、共存確認版 `jp.airpodshub.app.preview` |
 | 対応OS | Android 8.0（API 26）以降 |
-| コンパイル／ターゲット | Android 15（API 35） |
+| コンパイル／ターゲット | Android 17（API 37）／Android 15（API 35） |
 | 接続先の判定 | ペアリング済み機器の名前に `airpods` が含まれるか、大文字・小文字を区別せず確認 |
 | 検証状況 | ビルド・APK署名を確認済み。Galaxy S26／AirPods Pro 3での動作は未検証 |
 
@@ -98,11 +98,11 @@ AirPodsの名前から `AirPods` を取り除いた場合は検出できない�
 | `StatusOverlay.kt` | 他アプリ上の通知ピルと表示期間の管理 |
 | `AndroidManifest.xml` | 権限、Activity、サービスとタイルの宣言 |
 
-主な技術はJetpack Compose、Material 3 1.4.0（Android 12以降はダークのダイナミックカラーを使用）、`AudioManager`、`BluetoothAdapter`／`BluetoothProfile`、`TileService`、Foreground Service、`NotificationCompat`、`WindowManager`。AAP接続・接続要求にはHiddenApiBypassとAndroid非公開APIを利用する。
+主な技術はJetpack Compose、Material 3 1.5.0（Expressiveテーマ）（Android 12以降はダークのダイナミックカラーを使用）、`AudioManager`、`BluetoothAdapter`／`BluetoothProfile`、`TileService`、Foreground Service、`NotificationCompat`、`WindowManager`。AAP接続・接続要求にはHiddenApiBypassとAndroid非公開APIを利用する。
 
 ## 6. 検証の範囲と残課題
 
-- バージョン3.4のビルドとデバッグ署名を確認済み。
+- バージョン3.5の通常版および確認版のビルドとデバッグ署名を確認済み。確認版は以前と異なる署名鍵・アプリIDを使用する。
 - Galaxy S26／AirPods Pro 3での画面表示、接続、モード変更、通知、タイルは未検証。
 - 通信の可否、接続復帰、端末の画面サイズ・文字サイズによる表示、権限拒否時の挙動は実機での確認が必要。
 - 過去のバッテリー取得は安定しなかったため、現在の画面から除外している。

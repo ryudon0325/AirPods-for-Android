@@ -2,15 +2,15 @@
 
 AirPods ProをAndroidで使うための試作アプリです。接続状態の確認、メディア音量の操作、ノイズコントロールを一つの画面にまとめています。
 
-現在のバージョンは **3.4** です。Galaxy S26とAirPods Pro 3での利用を想定していますが、実機での動作は未検証です。
+ソースのバージョンは **3.5** です。Galaxy S26とAirPods Pro 3での利用を想定していますが、実機での動作は未検証です。
 
 ## インストール
 
-1. GitHubにログインして [AirPods-Hub.zip](AirPods-Hub.zip) をダウンロードします。リポジトリが非公開の場合は、アクセスできるアカウントが必要です。
+1. 既存版と共存できる [3.5確認版 ZIP](AirPods-Hub-v3.5-preview.zip) をダウンロードします。従来の [3.4 ZIP](AirPods-Hub.zip) も残しています。
 2. Galaxyの「マイファイル」などでZIPを解凍します。
-3. 中の `AirPods-Hub.apk` を開き、画面の案内に従ってインストールします。
+3. 中の `AirPods-Hub-preview.apk` を開き、画面の案内に従ってインストールします。確認版は「AirPods Hub 確認版」という別アプリとして追加され、権限や設定は別になります。
 
-APKはテスト用のデバッグ署名版です。Google Playから配布されるアプリではありません。以前の同一署名の版からは上書き更新できます。別の鍵でビルドしたAPKは上書きできないため、開発を継続する場合は署名鍵の管理が必要です。
+確認版APKはテスト用のデバッグ署名版で、以前の署名鍵とは異なります。既存版を上書きしません。AirPodsの設定通信を試すときは、接続が競合しないよう既存版の接続監視を停止してください。
 
 ## 使い方
 
@@ -37,7 +37,7 @@ APKはテスト用のデバッグ署名版です。Google Playから配布され
 
 ## 開発・ビルド
 
-Android Studioでリポジトリを開き、Gradleを同期して `app` を実行してください。Android SDK 35とJDK 17以上を使用します。Gradleからビルドする場合は、Gradle 8.9で `gradle assembleDebug` を実行します。プロジェクトにはGradle Wrapperを含めていません。
+Android Studioでリポジトリを開き、Gradleを同期して `app` を実行してください。Android SDK 37.0、JDK 17以上、Gradle 9.4.1を使用します。通常版は `gradle assembleDebug`、別アプリとして共存できる確認版は `gradle assembleDebug -PsideBySidePreview` でビルドします。プロジェクトにはGradle Wrapperを含めていません。
 
 主なソース：
 
@@ -48,3 +48,5 @@ Android Studioでリポジトリを開き、Gradleを同期して `app` を実�
 - [権限とサービスの宣言](app/src/main/AndroidManifest.xml)
 
 AirPodsはApple Inc.の商標です。本アプリはAppleの公式アプリではありません。
+
+バージョン3.5では画面の配置を維持し、Material 3 Expressive（Material 3 1.5.0）を適用しました。実機の表示と操作は未検証です。
